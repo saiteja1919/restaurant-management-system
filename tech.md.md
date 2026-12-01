@@ -1,14 +1,22 @@
 # tech.md
 
-Technical decisions for the restaurant management system. Nothing here is decided yet; this file is the place to fill in as we go.
+Technical decisions for the restaurant management system.
+
+## Decided
+
+- **Backend:** Python with **FastAPI** (100% API-first REST/JSON + OpenAPI, decoupled from UI so Web now and iOS/Android later share the same backend).
+- **Database & Abstraction:**
+  - **SQLAlchemy** ORM (SQLite for local dev, PostgreSQL-compatible for production).
+  - Strict **feature-scoped Repository interface** between the management/API layer and the DB—no raw SQL or DB session details are exposed outside the repository layer.
+  - Each feature owns its tables/models and exposed repository methods.
+- **Hosting:** Deferred / out of scope during initial development.
 
 ## Open decisions
 
-- Tech stack and hosting
-- Database and data model
-- Authentication and role-based access (owner, manager)
-- Promo code validation against the internal database
-- Payment logging, with no gateway integration
+- Data model per feature (to be defined feature by feature, starting with restaurants and menus)
+- Authentication and role-based access (`owner`, `manager`) — likely JWT Bearer tokens for Web + Mobile parity
+- Promo code validation rules against the internal database
+- Payment logging schema (split payments, no gateway integration)
 
 ## Constraints so far
 
