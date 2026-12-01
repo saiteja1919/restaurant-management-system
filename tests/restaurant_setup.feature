@@ -10,6 +10,28 @@ Feature: Restaurant setup
       | 12          |
       | 0           |
 
+  Scenario Outline: Reject a missing restaurant name or location
+    When I register a restaurant without a <field>
+    Then the <field> is rejected
+
+    Examples:
+      | field    |
+      | name     |
+      | location |
+
+  Scenario Outline: Reject a blank or non-string restaurant name or location
+    When I register a restaurant with <value> as its <field>
+    Then the <field> is rejected
+
+    Examples:
+      | field    | value |
+      | name     | ""    |
+      | name     | "   " |
+      | name     | 123   |
+      | location | ""    |
+      | location | "   " |
+      | location | 123   |
+
   Scenario: List a registered restaurant
     Given I have registered a restaurant
     When I list restaurants

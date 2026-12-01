@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from pytest_bdd import given, parsers, scenarios, then, when
@@ -7,7 +9,7 @@ from main import app
 
 scenarios("restaurant_setup.feature")
 
-RESTAURANT_DETAILS = {"name": "Riverside", "location": "Central"}
+RESTAURANT_DETAILS = {"name": "Riverside", "location": "Central", "table_count": 12}
 
 
 @pytest.fixture
@@ -17,13 +19,34 @@ def client(tmp_path, monkeypatch):
         yield test_client
 
 
+def submit_registration(client, details):
+    return client.post("/restaurants", json=details), details
+
+
 @when(
     parsers.parse("I register a restaurant with {table_count:d} tables"),
     target_fixture="registration",
 )
 def register_restaurant(client, table_count):
-    details = {**RESTAURANT_DETAILS, "table_count": table_count}
-    return client.post("/restaurants", json=details), details
+    return submit_registration(client, {**RESTAURANT_DETAILS, "table_count": table_count})
+
+
+@when(
+    parsers.parse("I register a restaurant without a {field:w}"),
+    target_fixture="registration",
+)
+def register_restaurant_without_field(client, field):
+    details = RESTAURANT_DETAILS.copy()
+    del details[field]
+    return submit_registration(client, details)
+
+
+@when(
+    parsers.parse("I register a restaurant with {value} as its {field:w}"),
+    target_fixture="registration",
+)
+def register_restaurant_with_field_value(client, field, value):
+    return submit_registration(client, {**RESTAURANT_DETAILS, field: json.loads(value)})
 
 
 @given("I have registered a restaurant", target_fixture="registered_restaurant")
@@ -64,12 +87,13 @@ def restaurant_appears_in_list(restaurant_list, registered_restaurant):
     assert registered_restaurant in restaurant_list.json()
 
 
-@then("the table count is rejected")
-def reject_negative_table_count(registration):
+@then(parsers.parse("the {field} is rejected"))
+def reject_restaurant_field(registration, field):
     response, _ = registration
     assert response.status_code == 422
+    field_name = field.replace(" ", "_")
     errors = response.json()["detail"]
-    assert any(error["loc"] == ["body", "table_count"] for error in errors)
+    assert any(error["loc"] == ["body", field_name] for error in errors)
 
 
 @then("the API reports that the restaurant was not found")

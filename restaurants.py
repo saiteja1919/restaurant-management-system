@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import CheckConstraint, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
@@ -7,13 +7,22 @@ _MIN_SQLITE_INTEGER = -(2**63)
 _MAX_SQLITE_INTEGER = 2**63 - 1
 
 
-class RestaurantInput(BaseModel):
+class _RestaurantFields(BaseModel):
     name: str
     location: str
     table_count: int = Field(ge=0, le=_MAX_SQLITE_INTEGER, strict=True)
 
 
-class Restaurant(RestaurantInput):
+class RestaurantInput(_RestaurantFields):
+    @field_validator("name", "location")
+    @classmethod
+    def require_nonblank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Enter a nonblank value")
+        return value
+
+
+class Restaurant(_RestaurantFields):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
