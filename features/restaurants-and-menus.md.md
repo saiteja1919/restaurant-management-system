@@ -1,5 +1,15 @@
 # restaurants-and-menus.md
 
+## Implementation status
+
+Restaurant setup is implemented with SQLite persistence.
+
+- `POST /restaurants` creates a restaurant from `name`, `location`, and `table_count`. It returns `201` with the generated restaurant ID.
+- `GET /restaurants` lists saved restaurants. `GET /restaurants/{restaurant_id}` returns one restaurant or `404` for an unknown ID.
+- `table_count` is a whole number from zero through SQLite's maximum signed integer. The API returns `422` for invalid counts. The database also enforces a nonnegative count.
+
+The menu schema and endpoints below are planned and pending schema review.
+
 ## Requirements
 
 - The owner / main admin can own multiple restaurants at different locations.
