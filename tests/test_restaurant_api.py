@@ -1,22 +1,10 @@
 import json
 
-import pytest
-from fastapi.testclient import TestClient
 from pytest_bdd import given, parsers, scenarios, then, when
-
-from main import app
-
 
 scenarios("restaurant_setup.feature")
 
 RESTAURANT_DETAILS = {"name": "Riverside", "location": "Central", "table_count": 12}
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    with TestClient(app) as test_client:
-        yield test_client
 
 
 def submit_registration(client, details):

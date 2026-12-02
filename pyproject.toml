@@ -4,4 +4,7 @@ test = [{ include-group = "app" }, "httpx2", "pytest", "pytest-bdd"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-markers = ["restaurant_setup: Restaurant registration and lookup scenarios"]
+markers = [
+    "restaurant_setup: Restaurant registration and lookup scenarios",
+    "menu_assignment: Menu creation and restaurant assignment scenarios",
+]

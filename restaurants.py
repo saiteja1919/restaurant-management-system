@@ -1,16 +1,14 @@
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import CheckConstraint, create_engine, select
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+from sqlalchemy import CheckConstraint, Engine, select
+from sqlalchemy.orm import Mapped, Session, mapped_column
 
-
-_MIN_SQLITE_INTEGER = -(2**63)
-_MAX_SQLITE_INTEGER = 2**63 - 1
+from database import Base, SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN, create_database_engine
 
 
 class _RestaurantFields(BaseModel):
     name: str
     location: str
-    table_count: int = Field(ge=0, le=_MAX_SQLITE_INTEGER, strict=True)
+    table_count: int = Field(ge=0, le=SQLITE_INTEGER_MAX, strict=True)
 
 
 class RestaurantInput(_RestaurantFields):
@@ -28,11 +26,7 @@ class Restaurant(_RestaurantFields):
     id: int
 
 
-class _Base(DeclarativeBase):
-    pass
-
-
-class _RestaurantRow(_Base):
+class _RestaurantRow(Base):
     __tablename__ = "restaurants"
     __table_args__ = (
         CheckConstraint("table_count >= 0", name="ck_restaurants_table_count"),
@@ -45,11 +39,15 @@ class _RestaurantRow(_Base):
 
 
 class RestaurantMenuRepository:
-    def __init__(self, database_url: str) -> None:
-        self._engine = create_engine(database_url)
+    def __init__(self, database_url: str | Engine) -> None:
+        self._engine = (
+            create_database_engine(database_url)
+            if isinstance(database_url, str)
+            else database_url
+        )
 
     def initialize(self) -> None:
-        _Base.metadata.create_all(self._engine)
+        Base.metadata.create_all(self._engine)
 
     def close(self) -> None:
         self._engine.dispose()
@@ -69,7 +67,7 @@ class RestaurantMenuRepository:
             return [Restaurant.model_validate(row) for row in rows]
 
     def get_restaurant(self, restaurant_id: int) -> Restaurant | None:
-        if not _MIN_SQLITE_INTEGER <= restaurant_id <= _MAX_SQLITE_INTEGER:
+        if not SQLITE_INTEGER_MIN <= restaurant_id <= SQLITE_INTEGER_MAX:
             return None
 
         with Session(self._engine) as session:
