@@ -20,6 +20,6 @@ Technical decisions for the restaurant management system.
 
 ## Constraints so far
 
-- Menus vary per restaurant location, and a restaurant can hold several menus, each under a category or brand.
+- Menu assignments can vary by location. Restaurants can share menus, and menu items carry a category and one price.
 - Item edits after an order is placed must record a reason.
 - Expenses are stored as label and amount pairs linked to the entering user.

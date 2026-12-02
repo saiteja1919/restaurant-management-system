@@ -5,8 +5,7 @@
 - Billing starts once the menu and the restaurant ID are set up.
 - The in-restaurant manager handles billing.
 - Order types: dine-in, taken against a table, and takeaway, not tied to a table. Subscriptions are a separate category (see subscriptions.md).
-- Customers browse the menu and can order any item in different portions.
-- Portion sizes are flexible and customizable, and each size has its own price; prices do not scale automatically.
+- Customers can order items from the menu. Each [menu item](menus.md) has a single price.
 - Items can be added to or removed from an order after it is placed, and every change must be recorded with a reason.
 - Taxes and service charge are yet to be confirmed.
 

@@ -21,4 +21,4 @@ A restaurant management system for owners and in-restaurant managers, covering o
 
 ## Feature files
 
-Each feature has its own file under the Features tab: restaurants and menus, orders, checkout and payment, promo codes, subscriptions, expenses.
+Feature specs are in the `features/` directory. They cover [restaurants](features/restaurants.md), [menus](features/menus.md), orders, checkout and payment, promo codes, subscriptions, and expenses.
