@@ -1,5 +1,6 @@
 /.agents/skills/ponytail/
 /.agents/skills/tdd-workflow/
-/restaurants.sqlite3
+/backend/restaurants.sqlite3
 __pycache__/
 .pytest_cache/
+.venv/
