@@ -20,6 +20,16 @@ def register_restaurant(client, table_count):
 
 
 @when(
+    parsers.parse('I register a restaurant named "{name}" in "{location}"'),
+    target_fixture="registration",
+)
+def register_restaurant_with_name_and_location(client, name, location):
+    return submit_registration(
+        client, {**RESTAURANT_DETAILS, "name": name, "location": location}
+    )
+
+
+@when(
     parsers.parse("I register a restaurant without a {field:w}"),
     target_fixture="registration",
 )
@@ -67,6 +77,16 @@ def retrieve_restaurant(client, registration):
 
     assert response.status_code == 200
     assert response.json() == {"id": restaurant_id, **details}
+
+
+@then(parsers.parse('the saved restaurant is named "{name}" in "{location}"'))
+def verify_saved_restaurant_details(registration, saved_database, name, location):
+    created, _ = registration
+    assert created.status_code == 201
+    (saved_name, saved_location) = saved_database.execute(
+        "SELECT name, location FROM restaurants WHERE id = ?", (created.json()["id"],)
+    ).fetchone()
+    assert (saved_name, saved_location) == (name, location)
 
 
 @then("the registered restaurant appears in the list")

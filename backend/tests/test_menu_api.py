@@ -48,6 +48,16 @@ def verify_created_menu(creation):
     assert menu == {"id": menu["id"], **details}
 
 
+@then(parsers.parse('the saved menu is named "{name}" for the "{brand}" brand'))
+def verify_saved_menu_details(creation, saved_database, name, brand):
+    response, _ = creation
+    assert response.status_code == 201
+    (saved_name, saved_brand) = saved_database.execute(
+        "SELECT name, brand FROM menus WHERE id = ?", (response.json()["id"],)
+    ).fetchone()
+    assert (saved_name, saved_brand) == (name, brand)
+
+
 def post_assignment(client, restaurant_id, menu_id):
     return client.post(f"/restaurants/{restaurant_id}/menus/{menu_id}")
 

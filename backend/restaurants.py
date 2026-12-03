@@ -56,7 +56,9 @@ class RestaurantMenuRepository:
         self, name: str, location: str, table_count: int
     ) -> Restaurant:
         with Session(self._engine) as session, session.begin():
-            row = _RestaurantRow(name=name, location=location, table_count=table_count)
+            row = _RestaurantRow(
+                name=name.strip(), location=location.strip(), table_count=table_count
+            )
             session.add(row)
             session.flush()
             return Restaurant.model_validate(row)

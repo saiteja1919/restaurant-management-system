@@ -32,7 +32,7 @@ Menu creation, restaurant assignment, and listing assigned menus are implemented
 
 | Endpoint | Behavior |
 | :--- | :--- |
-| `POST /menus` | Create a menu with a name and optional brand. Returns `201` with the menu. |
+| `POST /menus` | Create a menu with a name and optional brand. Leading and trailing whitespace is removed from both fields before saving. Returns `201` with the menu. |
 | `POST /restaurants/{restaurant_id}/menus/{menu_id}` | Assign an existing menu to a restaurant. Returns `204` for the first assignment and retries. An unknown restaurant or menu returns `404`. |
 | `GET /restaurants/{restaurant_id}/menus` | List menus assigned to the restaurant. An existing restaurant with zero assignments returns an empty list. An unknown restaurant returns `404`. |
 | `POST /menus/{menu_id}/items` | Planned. Add an item with a name, category, and price, plus an optional image URL and description. |

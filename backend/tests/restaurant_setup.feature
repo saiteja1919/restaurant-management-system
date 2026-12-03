@@ -10,6 +10,10 @@ Feature: Restaurant setup
       | 12          |
       | 0           |
 
+  Scenario: Trim outer whitespace from saved restaurant details
+    When I register a restaurant named "  River  Side  " in "  New Town  "
+    Then the saved restaurant is named "River  Side" in "New Town"
+
   Scenario Outline: Reject a missing restaurant name or location
     When I register a restaurant without a <field>
     Then the <field> is rejected

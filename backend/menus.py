@@ -46,7 +46,9 @@ class MenuRepository:
 
     def create_menu(self, name: str, brand: str | None = None) -> Menu:
         with Session(self._engine) as session, session.begin():
-            row = _MenuRow(name=name, brand=brand)
+            row = _MenuRow(
+                name=name.strip(), brand=brand.strip() if brand is not None else None
+            )
             session.add(row)
             session.flush()
             return Menu.model_validate(row)

@@ -5,6 +5,10 @@ Feature: Menu creation and assignment
     When I create the "Café Menu" menu for the "Riverside" brand
     Then the API returns the created menu
 
+  Scenario: Trim outer whitespace from saved menu details
+    When I create the "  Lunch  Menu  " menu for the "  River Side  " brand
+    Then the saved menu is named "Lunch  Menu" for the "River Side" brand
+
   Scenario: Share a menu between locations and keep another local
     Given the "Central" restaurant exists
     And the "Airport" restaurant exists
