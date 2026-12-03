@@ -1,0 +1,9 @@
+id,name,category,description,image_url,price:standard,price:Half,price:Full
+,Masala Chai,Beverages,Assam tea brewed with ginger and cardamom,,40.00,,
+,Fresh Lime Soda,Beverages,Sweet or salted,,60.00,,
+,Paneer Tikka,Starters,Char-grilled cottage cheese with mint chutney,,,180.00,320.00
+,Chicken 65,Starters,"Spicy deep-fried chicken, curry leaves",,,200.00,350.00
+,Dal Makhani,Mains,"Slow-cooked black lentils, butter, cream",,,160.00,280.00
+,Chicken Biryani,Mains,"Dum-cooked basmati rice with spiced chicken, raita",,,220.00,380.00
+,Butter Naan,Breads,,,45.00,,
+,Gulab Jamun,Desserts,"Two pieces, served warm",,90.00,,

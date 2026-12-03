@@ -101,6 +101,39 @@ class MenuWithItems(Menu):
     items: list[MenuItem]
 
 
+MAX_BATCH_ITEMS = 1000
+
+_ItemId = Annotated[
+    int, Field(strict=True, ge=SQLITE_INTEGER_MIN, le=SQLITE_INTEGER_MAX)
+]
+
+
+class MenuItemBatchEntry(MenuItemInput):
+    """A new item when `id` is omitted, otherwise a full replacement of that item."""
+
+    id: _ItemId | None = None
+
+
+class MenuItemBatch(BaseModel):
+    items: Annotated[
+        list[MenuItemBatchEntry], Field(min_length=1, max_length=MAX_BATCH_ITEMS)
+    ]
+
+
+class MenuItemBatchResult(BaseModel):
+    created: int
+    updated: int
+    items: list[MenuItem]
+
+
+class MenuItemBatchRejected(ValueError):
+    """Raised when batch entries cannot be saved; nothing in the batch is saved."""
+
+    def __init__(self, errors: list[tuple[int, str]]) -> None:
+        super().__init__("; ".join(message for _, message in errors))
+        self.errors = errors
+
+
 class _MenuRow(Base):
     __tablename__ = "menus"
 
@@ -205,6 +238,54 @@ class MenuRepository:
                 name=menu.name,
                 brand=menu.brand,
                 items=[MenuItem.model_validate(row) for row in session.scalars(query)],
+            )
+
+    def save_menu_items(
+        self, menu_id: int, entries: list[MenuItemBatchEntry]
+    ) -> MenuItemBatchResult:
+        """Create and replace items on one menu in a single transaction."""
+        with Session(self._engine) as session, session.begin():
+            self._require_menu(session, menu_id)
+
+            ids = {entry.id for entry in entries if entry.id is not None}
+            existing = {
+                row.id: row
+                for row in session.scalars(
+                    select(_MenuItemRow).where(_MenuItemRow.id.in_(ids))
+                )
+            }
+
+            errors: list[tuple[int, str]] = []
+            seen: set[int] = set()
+            for index, entry in enumerate(entries):
+                if entry.id is None:
+                    continue
+                if entry.id in seen:
+                    errors.append((index, f"Item {entry.id} appears more than once"))
+                elif (row := existing.get(entry.id)) is None or row.menu_id != menu_id:
+                    errors.append((index, f"Item {entry.id} is not on this menu"))
+                seen.add(entry.id)
+            if errors:
+                raise MenuItemBatchRejected(errors)
+
+            rows: list[_MenuItemRow] = []
+            for entry in entries:
+                fields = entry.model_dump(exclude={"id"})
+                if entry.id is None:
+                    row = _MenuItemRow(menu_id=menu_id, **fields)
+                    session.add(row)
+                else:
+                    row = existing[entry.id]
+                    for field, value in fields.items():
+                        setattr(row, field, value)
+                rows.append(row)
+            session.flush()
+
+            updated = len(ids)
+            return MenuItemBatchResult(
+                created=len(entries) - updated,
+                updated=updated,
+                items=[MenuItem.model_validate(row) for row in rows],
             )
 
     def update_menu_item(self, item_id: int, changes: MenuItemUpdate) -> MenuItem:

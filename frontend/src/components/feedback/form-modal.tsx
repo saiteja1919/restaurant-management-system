@@ -19,6 +19,8 @@ interface FormModalProps {
     error?: string;
     onSubmit: () => void;
     children: ReactNode;
+    /** Modal width. */
+    width?: "md" | "lg";
 }
 
 export const FormModal = ({
@@ -33,6 +35,7 @@ export const FormModal = ({
     error,
     onSubmit,
     children,
+    width = "md",
 }: FormModalProps) => {
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -41,7 +44,7 @@ export const FormModal = ({
 
     return (
         <ModalOverlay isOpen={isOpen} onOpenChange={onOpenChange} isDismissable={!isSubmitting}>
-            <Modal className="sm:max-w-md">
+            <Modal className={width === "lg" ? "sm:max-w-xl" : "sm:max-w-md"}>
                 <Dialog>
                     <Form onSubmit={handleSubmit} className="flex w-full flex-col">
                         <div className="relative flex flex-col gap-4 px-4 pt-5 sm:px-6 sm:pt-6">
