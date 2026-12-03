@@ -7,4 +7,5 @@ pythonpath = ["."]
 markers = [
     "restaurant_setup: Restaurant registration and lookup scenarios",
     "menu_assignment: Menu creation and restaurant assignment scenarios",
+    "menu_items: Menu item creation, editing, and assignment scenarios",
 ]

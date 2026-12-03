@@ -1,12 +1,23 @@
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from database import Base, create_database_engine
-from menus import Menu, MenuInput, MenuRepository, MenuResourceNotFound
+from menus import (
+    Menu,
+    MenuInput,
+    MenuItem,
+    MenuItemInput,
+    MenuItemUpdate,
+    MenuRepository,
+    MenuResourceNotFound,
+    MenuWithItems,
+)
 from restaurants import Restaurant, RestaurantInput, RestaurantMenuRepository
 
 
@@ -73,6 +84,48 @@ async def menu_resource_not_found(_: Request, error: MenuResourceNotFound) -> JS
 @app.post("/menus", status_code=status.HTTP_201_CREATED)
 def create_menu(menu: MenuInput, repository: Menus) -> Menu:
     return repository.create_menu(menu.name, menu.brand)
+
+
+async def reject_repeated_portion_labels(request: Request) -> None:
+    try:
+        # Keep JSON object pairs so repeated keys survive decoding.
+        payload = json.loads(await request.body(), object_pairs_hook=tuple)
+    except ValueError:
+        return
+
+    if not isinstance(payload, tuple):
+        return
+
+    prices = dict(payload).get("prices")
+    if isinstance(prices, tuple) and len(prices) != len(dict(prices)):
+        raise RequestValidationError(
+            [
+                {
+                    "loc": ("body", "prices"),
+                    "msg": "Portion labels must be unique",
+                    "type": "value_error",
+                }
+            ]
+        )
+
+
+@app.post(
+    "/menus/{menu_id}/items",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(reject_repeated_portion_labels)],
+)
+def add_menu_item(menu_id: int, item: MenuItemInput, repository: Menus) -> MenuItem:
+    return repository.add_menu_item(menu_id, item)
+
+
+@app.get("/menus/{menu_id}")
+def get_menu_with_items(menu_id: int, repository: Menus) -> MenuWithItems:
+    return repository.get_menu_with_items(menu_id)
+
+
+@app.patch("/menu-items/{item_id}", dependencies=[Depends(reject_repeated_portion_labels)])
+def update_menu_item(item_id: int, changes: MenuItemUpdate, repository: Menus) -> MenuItem:
+    return repository.update_menu_item(item_id, changes)
 
 
 @app.post(

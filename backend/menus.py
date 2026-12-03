@@ -1,7 +1,20 @@
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Engine, ForeignKey, select
+import re
+from typing import Annotated
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_serializer,
+    with_config,
+)
+from sqlalchemy import JSON, Engine, ForeignKey, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
+from typing_extensions import TypedDict
 
 from database import Base, SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN
 from restaurants import RestaurantMenuRepository
@@ -16,6 +29,76 @@ class Menu(MenuInput):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+
+
+def _parse_rupee_price(value: object) -> int:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,2})?", value):
+        raise ValueError("Enter a nonnegative rupee amount with up to two decimal places")
+    rupees, _, paise = value.partition(".")
+    return int(rupees) * 100 + int(paise.ljust(2, "0"))
+
+
+def _normalize_portion_labels(prices: dict[str, int]) -> dict[str, int]:
+    normalized: dict[str, int] = {}
+    seen: set[str] = set()
+    for label, price in prices.items():
+        label = " ".join(label.split()) or "standard"
+        key = label.casefold()
+        if key in seen:
+            raise ValueError(f"Duplicate portion label: {label}")
+        seen.add(key)
+        normalized[label] = price
+    return normalized
+
+
+_ItemText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+_PriceInPaise = Annotated[
+    int,
+    Field(le=SQLITE_INTEGER_MAX),
+    BeforeValidator(_parse_rupee_price, json_schema_input_type=str),
+]
+_PortionPrices = Annotated[
+    dict[str, _PriceInPaise], Field(min_length=1), AfterValidator(_normalize_portion_labels)
+]
+
+
+class _MenuItemFields(BaseModel):
+    name: _ItemText
+    category: _ItemText
+    image_url: str | None = None
+    description: str | None = None
+
+
+class MenuItemInput(_MenuItemFields):
+    prices: _PortionPrices
+
+
+@with_config(ConfigDict(extra="forbid"))
+class MenuItemUpdate(TypedDict, total=False):
+    menu_id: Annotated[int, Field(strict=True)] | None
+    name: _ItemText
+    category: _ItemText
+    image_url: str | None
+    description: str | None
+    prices: _PortionPrices
+
+
+class MenuItem(_MenuItemFields):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    menu_id: int | None
+    prices: dict[str, int]
+
+    @field_serializer("prices", when_used="json")
+    def serialize_prices(self, prices: dict[str, int]) -> dict[str, str]:
+        return {
+            label: f"{paise // 100}.{paise % 100:02d}" for label, paise in prices.items()
+        }
+
+
+class MenuWithItems(Menu):
+    items: list[MenuItem]
 
 
 class _MenuRow(Base):
@@ -33,6 +116,18 @@ class _RestaurantMenuRow(Base):
         ForeignKey("restaurants.id"), primary_key=True
     )
     menu_id: Mapped[int] = mapped_column(ForeignKey("menus.id"), primary_key=True)
+
+
+class _MenuItemRow(Base):
+    __tablename__ = "menu_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    menu_id: Mapped[int | None] = mapped_column(ForeignKey("menus.id"), index=True)
+    name: Mapped[str]
+    category: Mapped[str]
+    image_url: Mapped[str | None]
+    description: Mapped[str | None]
+    prices: Mapped[dict[str, int]] = mapped_column(JSON)
 
 
 class MenuResourceNotFound(LookupError):
@@ -57,15 +152,19 @@ class MenuRepository:
         if self._restaurants.get_restaurant(restaurant_id) is None:
             raise MenuResourceNotFound("Restaurant not found")
 
-    def assign_menu_to_restaurant(self, restaurant_id: int, menu_id: int) -> None:
-        self._require_restaurant(restaurant_id)
+    @staticmethod
+    def _require_menu(session: Session, menu_id: int) -> _MenuRow:
         if not SQLITE_INTEGER_MIN <= menu_id <= SQLITE_INTEGER_MAX:
             raise MenuResourceNotFound("Menu not found")
+        menu = session.get(_MenuRow, menu_id)
+        if menu is None:
+            raise MenuResourceNotFound("Menu not found")
+        return menu
 
+    def assign_menu_to_restaurant(self, restaurant_id: int, menu_id: int) -> None:
+        self._require_restaurant(restaurant_id)
         with Session(self._engine) as session:
-            if session.get(_MenuRow, menu_id) is None:
-                raise MenuResourceNotFound("Menu not found")
-
+            self._require_menu(session, menu_id)
             session.add(_RestaurantMenuRow(restaurant_id=restaurant_id, menu_id=menu_id))
             try:
                 session.commit()
@@ -84,3 +183,42 @@ class MenuRepository:
         )
         with Session(self._engine) as session:
             return [Menu.model_validate(row) for row in session.scalars(query)]
+
+    def add_menu_item(self, menu_id: int, item: MenuItemInput) -> MenuItem:
+        with Session(self._engine) as session, session.begin():
+            self._require_menu(session, menu_id)
+            row = _MenuItemRow(menu_id=menu_id, **item.model_dump())
+            session.add(row)
+            session.flush()
+            return MenuItem.model_validate(row)
+
+    def get_menu_with_items(self, menu_id: int) -> MenuWithItems:
+        with Session(self._engine) as session:
+            menu = self._require_menu(session, menu_id)
+            query = (
+                select(_MenuItemRow)
+                .where(_MenuItemRow.menu_id == menu_id)
+                .order_by(_MenuItemRow.id)
+            )
+            return MenuWithItems(
+                id=menu.id,
+                name=menu.name,
+                brand=menu.brand,
+                items=[MenuItem.model_validate(row) for row in session.scalars(query)],
+            )
+
+    def update_menu_item(self, item_id: int, changes: MenuItemUpdate) -> MenuItem:
+        if not SQLITE_INTEGER_MIN <= item_id <= SQLITE_INTEGER_MAX:
+            raise MenuResourceNotFound("Menu item not found")
+        with Session(self._engine) as session, session.begin():
+            row = session.get(_MenuItemRow, item_id)
+            if row is None:
+                raise MenuResourceNotFound("Menu item not found")
+
+            menu_id = changes.get("menu_id")
+            if menu_id is not None:
+                self._require_menu(session, menu_id)
+
+            for field, value in changes.items():
+                setattr(row, field, value)
+            return MenuItem.model_validate(row)
