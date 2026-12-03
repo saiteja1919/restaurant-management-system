@@ -1,11 +1,12 @@
 from unittest.mock import MagicMock, Mock, sentinel
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.exc import IntegrityError
 
 import menus
+from database import SQLITE_INTEGER_MAX
 from restaurants import RestaurantMenuRepository
 
 
@@ -98,3 +99,53 @@ def test_assignment_propagates_a_failed_write_when_the_pair_is_missing(menu_repo
 
     assert exc_info.value is failure
     session.rollback.assert_called_once_with()
+
+
+def test_menu_item_prices_round_trip_exactly():
+    item = menus.MenuItemInput(
+        name="Iced tea",
+        category="Drinks",
+        prices={"  200\t ml  ": "49.5", "500 ml": "92233720368547758.07"},
+    )
+
+    assert item.prices == {"200 ml": 4950, "500 ml": SQLITE_INTEGER_MAX}
+    saved = menus.MenuItem(id=1, menu_id=1, **item.model_dump())
+    assert saved.model_dump(mode="json")["prices"] == {
+        "200 ml": "49.50",
+        "500 ml": "92233720368547758.07",
+    }
+
+
+@pytest.mark.parametrize(
+    "price", ["92233720368547758.08", 49.5], ids=["above-limit", "float"]
+)
+def test_menu_item_rejects_unsupported_price_values(price):
+    with pytest.raises(ValidationError) as exc_info:
+        menus.MenuItemInput(
+            name="Iced tea", category="Drinks", prices={"Standard": price}
+        )
+
+    (error,) = exc_info.value.errors()
+    assert error["loc"] == ("prices", "Standard")
+
+
+def test_menu_item_rejects_labels_that_match_after_unicode_case_folding():
+    with pytest.raises(ValidationError, match="Duplicate portion label") as exc_info:
+        menus.MenuItemInput(
+            name="Iced tea",
+            category="Drinks",
+            prices={"Straße  portion": "49.50", "STRASSE portion": "70.00"},
+        )
+
+    (error,) = exc_info.value.errors()
+    assert error["loc"] == ("prices",)
+
+
+def test_menu_item_update_rejects_null_prices():
+    validator = TypeAdapter(menus.MenuItemUpdate)
+
+    with pytest.raises(ValidationError) as exc_info:
+        validator.validate_python({"prices": None})
+
+    (error,) = exc_info.value.errors()
+    assert error["loc"] == ("prices",)
