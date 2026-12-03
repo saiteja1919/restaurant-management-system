@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router";
 import { AppShell } from "@/components/layout/app-shell";
 import { Dashboard } from "@/pages/dashboard";
+import { MenuDetail } from "@/pages/menu-detail";
 import { Menus } from "@/pages/menus";
 import { NotFound } from "@/pages/not-found";
 import { RestaurantDetail } from "@/pages/restaurant-detail";
@@ -21,6 +22,7 @@ createRoot(document.getElementById("root")!).render(
                         <Route path="/restaurants" element={<AppShell><Restaurants /></AppShell>} />
                         <Route path="/restaurants/:restaurantId" element={<AppShell><RestaurantDetail /></AppShell>} />
                         <Route path="/menus" element={<AppShell><Menus /></AppShell>} />
+                        <Route path="/menus/:menuId" element={<AppShell><MenuDetail /></AppShell>} />
                         <Route path="*" element={<NotFound />} />
                     </Routes>
                 </RouteProvider>

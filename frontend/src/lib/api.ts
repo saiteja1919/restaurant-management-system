@@ -17,9 +17,41 @@ export interface Menu {
 
 export type MenuInput = Omit<Menu, "id">;
 
+/** Portion label → rupee amount as a decimal string, e.g. { Half: "99.50", Full: "175.00" }. */
+export type PortionPrices = Record<string, string>;
+
+export interface MenuItem {
+    id: number;
+    menu_id: number | null;
+    name: string;
+    category: string;
+    image_url: string | null;
+    description: string | null;
+    prices: PortionPrices;
+}
+
+export type MenuItemInput = Omit<MenuItem, "id" | "menu_id">;
+export type MenuItemUpdate = Partial<Omit<MenuItem, "id">>;
+
+export interface MenuWithItems extends Menu {
+    items: MenuItem[];
+}
+
+/** One batch entry: omit `id` to create, set it to replace that item on the menu. */
+export type MenuItemBatchEntry = MenuItemInput & { id?: number };
+
+export interface MenuItemBatchResult {
+    created: number;
+    updated: number;
+    items: MenuItem[];
+}
+
+/** Server-side limit on entries per batch request. */
+export const MAX_BATCH_ITEMS = 1000;
+
 const BASE_URL = import.meta.env.VITE_API_URL ?? "/api";
 
-interface ValidationIssue {
+export interface ValidationIssue {
     loc: (string | number)[];
     msg: string;
 }
@@ -28,11 +60,14 @@ export class ApiError extends Error {
     readonly status: number;
     /** Field name → message, from FastAPI 422 validation errors. */
     readonly fieldErrors: Record<string, string>;
+    /** Raw FastAPI 422 issues, for callers that need the full location (e.g. batch entry index). */
+    readonly issues: ValidationIssue[];
 
-    constructor(status: number, message: string, fieldErrors: Record<string, string> = {}) {
+    constructor(status: number, message: string, fieldErrors: Record<string, string> = {}, issues: ValidationIssue[] = []) {
         super(message);
         this.status = status;
         this.fieldErrors = fieldErrors;
+        this.issues = issues;
     }
 }
 
@@ -61,7 +96,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
                 const field = String(issue.loc.at(-1));
                 fieldErrors[field] ??= cleanMessage(issue.msg);
             }
-            throw new ApiError(response.status, "Please fix the highlighted fields.", fieldErrors);
+            throw new ApiError(response.status, "Please fix the highlighted fields.", fieldErrors, detail as ValidationIssue[]);
         }
         if (response.status >= 500) {
             throw new ApiError(response.status, `The API returned an error (${response.status}). Is the backend running on port 8000?`);
@@ -80,4 +115,11 @@ export const api = {
     createMenu: (input: MenuInput) => request<Menu>("/menus", { method: "POST", body: JSON.stringify(input) }),
     listRestaurantMenus: (restaurantId: number) => request<Menu[]>(`/restaurants/${restaurantId}/menus`),
     assignMenu: (restaurantId: number, menuId: number) => request<void>(`/restaurants/${restaurantId}/menus/${menuId}`, { method: "POST" }),
+
+    getMenu: (menuId: number) => request<MenuWithItems>(`/menus/${menuId}`),
+    addMenuItem: (menuId: number, item: MenuItemInput) => request<MenuItem>(`/menus/${menuId}/items`, { method: "POST", body: JSON.stringify(item) }),
+    saveMenuItems: (menuId: number, items: MenuItemBatchEntry[]) =>
+        request<MenuItemBatchResult>(`/menus/${menuId}/items/batch`, { method: "POST", body: JSON.stringify({ items }) }),
+    updateMenuItem: (itemId: number, changes: MenuItemUpdate) =>
+        request<MenuItem>(`/menu-items/${itemId}`, { method: "PATCH", body: JSON.stringify(changes) }),
 };

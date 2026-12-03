@@ -25,9 +25,25 @@ npm run build      # type-check + production build into dist/
 | `/` | Dashboard: totals, recent restaurants, setup checklist | `GET /restaurants`, `GET /restaurants/{id}/menus` |
 | `/restaurants` | Searchable restaurant table, add-restaurant modal | `GET /restaurants`, `POST /restaurants` |
 | `/restaurants/:id` | Restaurant profile, assigned menus, assign / create-and-assign menu | `GET /restaurants/{id}`, `GET /restaurants/{id}/menus`, `POST /menus`, `POST /restaurants/{id}/menus/{menu_id}` |
-| `/menus` | Menu catalog with brand and where each menu is served | `GET /restaurants/{id}/menus`, `POST /menus` |
+| `/menus` | Menu catalog with item count, brand and where each menu is served | `GET /restaurants/{id}/menus`, `GET /menus/{id}`, `POST /menus` |
+| `/menus/:id` | Menu items grouped by category; add / edit items with portion prices; CSV import & export | `GET /menus/{id}`, `POST /menus/{id}/items`, `PATCH /menu-items/{id}`, `POST /menus/{id}/items/batch` |
 
 Validation errors from FastAPI (422) are shown next to the matching form field.
+
+## Bulk menu items (CSV)
+
+On a menu's page, **Import CSV** adds or updates many items at once. Download the starter file from the import dialog, or use [`public/menu-items-template.csv`](public/menu-items-template.csv) (also served at `/menu-items-template.csv`).
+
+```csv
+id,name,category,description,image_url,price:standard,price:Half,price:Full
+,Masala Chai,Beverages,Assam tea brewed with ginger and cardamom,,40.00,,
+,Paneer Tikka,Starters,Char-grilled cottage cheese with mint chutney,,,180.00,320.00
+```
+
+- One `price:<portion>` column per portion size; leave a cell empty when an item doesn't come in that portion. A plain `price` column means `standard`.
+- Empty `id` → new item. An `id` of an item already on the menu → that item is updated (its prices are replaced by the row's prices).
+- **Export CSV** downloads the menu's current items in the same format, so the easiest bulk edit is: export → edit in Excel / Google Sheets → import.
+- Rows are checked in the browser first; rows with errors are listed and skipped. The valid rows are then sent in **one request** to `POST /menus/{id}/items/batch`, which saves them in a single transaction: if the server rejects any row, nothing is saved and the rejected rows are marked. Up to 1000 rows per import.
 
 ## Code layout
 

@@ -12,6 +12,9 @@ from menus import (
     Menu,
     MenuInput,
     MenuItem,
+    MenuItemBatch,
+    MenuItemBatchRejected,
+    MenuItemBatchResult,
     MenuItemInput,
     MenuItemUpdate,
     MenuRepository,
@@ -86,27 +89,55 @@ def create_menu(menu: MenuInput, repository: Menus) -> Menu:
     return repository.create_menu(menu.name, menu.brand)
 
 
-async def reject_repeated_portion_labels(request: Request) -> None:
+async def _decode_json_pairs(request: Request) -> object:
     try:
         # Keep JSON object pairs so repeated keys survive decoding.
-        payload = json.loads(await request.body(), object_pairs_hook=tuple)
+        return json.loads(await request.body(), object_pairs_hook=tuple)
     except ValueError:
-        return
+        return None
 
+
+def _has_repeated_keys(prices: object) -> bool:
+    return isinstance(prices, tuple) and len(prices) != len(dict(prices))
+
+
+def _repeated_label_error(loc: tuple[str | int, ...]) -> dict[str, object]:
+    return {"loc": loc, "msg": "Portion labels must be unique", "type": "value_error"}
+
+
+async def reject_repeated_portion_labels(request: Request) -> None:
+    payload = await _decode_json_pairs(request)
+    if isinstance(payload, tuple) and _has_repeated_keys(dict(payload).get("prices")):
+        raise RequestValidationError([_repeated_label_error(("body", "prices"))])
+
+
+async def reject_repeated_portion_labels_in_batch(request: Request) -> None:
+    payload = await _decode_json_pairs(request)
     if not isinstance(payload, tuple):
         return
+    entries = dict(payload).get("items")
+    if not isinstance(entries, list):
+        return
+    errors = [
+        _repeated_label_error(("body", "items", index, "prices"))
+        for index, entry in enumerate(entries)
+        if isinstance(entry, tuple) and _has_repeated_keys(dict(entry).get("prices"))
+    ]
+    if errors:
+        raise RequestValidationError(errors)
 
-    prices = dict(payload).get("prices")
-    if isinstance(prices, tuple) and len(prices) != len(dict(prices)):
-        raise RequestValidationError(
-            [
-                {
-                    "loc": ("body", "prices"),
-                    "msg": "Portion labels must be unique",
-                    "type": "value_error",
-                }
+
+@app.exception_handler(MenuItemBatchRejected)
+async def menu_item_batch_rejected(_: Request, error: MenuItemBatchRejected) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={
+            "detail": [
+                {"loc": ["body", "items", index, "id"], "msg": message, "type": "value_error"}
+                for index, message in error.errors
             ]
-        )
+        },
+    )
 
 
 @app.post(
@@ -116,6 +147,15 @@ async def reject_repeated_portion_labels(request: Request) -> None:
 )
 def add_menu_item(menu_id: int, item: MenuItemInput, repository: Menus) -> MenuItem:
     return repository.add_menu_item(menu_id, item)
+
+
+@app.post(
+    "/menus/{menu_id}/items/batch",
+    dependencies=[Depends(reject_repeated_portion_labels_in_batch)],
+)
+def save_menu_items(menu_id: int, batch: MenuItemBatch, repository: Menus) -> MenuItemBatchResult:
+    """Add and update many items on a menu at once. Either every entry is saved or none are."""
+    return repository.save_menu_items(menu_id, batch.items)
 
 
 @app.get("/menus/{menu_id}")

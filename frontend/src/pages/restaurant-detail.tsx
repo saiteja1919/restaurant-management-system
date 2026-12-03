@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ArrowLeft, BookOpen01, Grid01, Link01, MarkerPin01, Plus, Tag01 } from "@untitledui/icons";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { EmptyState } from "@/components/application/empty-state/empty-state";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
@@ -148,7 +148,8 @@ export const RestaurantDetail = () => {
                         {assigned.map((menu) => {
                             const others = sharedWith(menu.id);
                             return (
-                                <li key={menu.id} className="flex flex-col gap-4 rounded-xl bg-primary p-5 shadow-xs ring-1 ring-secondary">
+                                <li key={menu.id}>
+                                    <Link to={`/menus/${menu.id}`} className="flex h-full flex-col gap-4 rounded-xl bg-primary p-5 shadow-xs ring-1 ring-secondary outline-focus-ring transition duration-100 ease-linear hover:ring-primary focus-visible:outline-2">
                                     <div className="flex items-start justify-between gap-3">
                                         <FeaturedIcon icon={BookOpen01} color="brand" theme="light" size="md" />
                                         {menu.brand && (
@@ -169,6 +170,7 @@ export const RestaurantDetail = () => {
                                                   .map((o) => o.name)
                                                   .join(", ")}${others.length > 2 ? ` +${others.length - 2}` : ""}`}
                                     </p>
+                                    </Link>
                                 </li>
                             );
                         })}

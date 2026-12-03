@@ -23,6 +23,7 @@ function readRemembered(): Menu[] {
 
 export interface MenuWithRestaurants extends Menu {
     restaurants: Restaurant[];
+    itemCount: number;
 }
 
 export interface Catalog {
@@ -41,16 +42,20 @@ export async function loadCatalog(): Promise<Catalog> {
     restaurants.forEach((restaurant, index) => {
         menusByRestaurant.set(restaurant.id, assigned[index]);
         for (const menu of assigned[index]) {
-            const entry = byId.get(menu.id) ?? { ...menu, restaurants: [] };
+            const entry = byId.get(menu.id) ?? { ...menu, restaurants: [], itemCount: 0 };
             entry.restaurants.push(restaurant);
             byId.set(menu.id, entry);
         }
     });
 
     for (const menu of readRemembered()) {
-        if (!byId.has(menu.id)) byId.set(menu.id, { ...menu, restaurants: [] });
+        if (!byId.has(menu.id)) byId.set(menu.id, { ...menu, restaurants: [], itemCount: 0 });
     }
 
     const menus = [...byId.values()].sort((a, b) => a.id - b.id);
+    const details = await Promise.allSettled(menus.map((m) => api.getMenu(m.id)));
+    details.forEach((result, i) => {
+        if (result.status === "fulfilled") menus[i].itemCount = result.value.items.length;
+    });
     return { restaurants, menus, menusByRestaurant };
 }
