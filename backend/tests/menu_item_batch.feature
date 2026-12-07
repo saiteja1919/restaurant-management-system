@@ -1,0 +1,41 @@
+@menu_item_batch
+Feature: Batch saving of menu items
+
+  Scenario: Add several items in one request
+    Given the "Lunch" menu exists
+    When I save a batch of new items "Tea, Paneer tikka, Naan" to "Lunch"
+    Then the batch reports 3 created and 0 updated
+    And "Lunch" lists the items "Tea, Paneer tikka, Naan" in that order
+
+  Scenario: Add new items and replace existing ones together
+    Given the "Lunch" menu exists
+    And "Lunch" already has the item "Tea" priced {"standard":"40.00"}
+    When I save a batch to "Lunch" that renames "Tea" to "Masala tea" priced {"Small":"30.00","Large":"55.00"} and adds "Samosa"
+    Then the batch reports 1 created and 1 updated
+    And "Lunch" lists the items "Masala tea, Samosa" in that order
+    And "Masala tea" keeps its item ID and is priced {"Small":"30.00","Large":"55.00"}
+
+  Scenario Outline: Save nothing when any entry is invalid
+    Given the "Lunch" menu exists
+    And "Lunch" already has the item "Tea" priced {"standard":"40.00"}
+    When I save a batch to "Lunch" whose second entry is <problem>
+    Then the batch is rejected for entry 1
+    And "Lunch" still only has "Tea" priced {"standard":"40.00"}
+
+    Examples:
+      | problem                      |
+      | missing a name               |
+      | priced at -5                 |
+      | priced with repeated labels  |
+      | an item from another menu    |
+      | an unknown item ID           |
+      | a repeat of the first entry  |
+
+  Scenario: Reject an empty batch
+    Given the "Lunch" menu exists
+    When I save an empty batch to "Lunch"
+    Then the batch is rejected
+
+  Scenario: Reject a batch for an unknown menu
+    When I save a batch of new items "Tea" to an unknown menu
+    Then the API reports "Menu not found"
