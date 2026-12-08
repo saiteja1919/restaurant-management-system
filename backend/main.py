@@ -3,11 +3,22 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPBearer
+from pydantic import BaseModel
 
-from database import Base, create_database_engine
+from auth import (
+    TOKEN_LIFETIME,
+    CurrentUser,
+    create_token,
+    load_secret,
+    require_admin,
+    require_restaurant_access,
+    require_valid_token,
+)
+from database import DATABASE_URL, Base, create_database_engine
 from menus import (
     Menu,
     MenuInput,
@@ -22,25 +33,118 @@ from menus import (
     MenuWithItems,
 )
 from restaurants import Restaurant, RestaurantInput, RestaurantMenuRepository
+from users import (
+    Role,
+    UnknownRestaurants,
+    User,
+    UserInput,
+    UsernameTaken,
+    UserNotFound,
+    UserRepository,
+    UserUpdate,
+)
 
 
 @asynccontextmanager
 async def lifespan(
     _: FastAPI,
-) -> AsyncIterator[dict[str, RestaurantMenuRepository | MenuRepository]]:
-    engine = create_database_engine("sqlite:///restaurants.sqlite3")
+) -> AsyncIterator[dict[str, object]]:
+    engine = create_database_engine(DATABASE_URL)
     try:
         Base.metadata.create_all(engine)
         restaurants = RestaurantMenuRepository(engine)
         yield {
+            "jwt_secret": load_secret(),
             "restaurant_repository": restaurants,
             "menu_repository": MenuRepository(engine, restaurants),
+            "user_repository": UserRepository(engine, restaurants),
         }
     finally:
         engine.dispose()
 
 
-app = FastAPI(lifespan=lifespan)
+# The bearer scheme only adds the "Authorize" button to /docs; the middleware does the checking.
+app = FastAPI(lifespan=lifespan, dependencies=[Depends(HTTPBearer(auto_error=False))])
+app.middleware("http")(require_valid_token)
+
+# Routes are admin-only unless they are on `app` itself, where each one checks access.
+admin = APIRouter(dependencies=[Depends(require_admin)])
+RestaurantAccess = Depends(require_restaurant_access)
+
+
+def get_user_repository(request: Request) -> UserRepository:
+    return request.state.user_repository
+
+
+Users = Annotated[UserRepository, Depends(get_user_repository)]
+
+
+class Credentials(BaseModel):
+    username: str
+    password: str
+
+
+class LoginResult(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    user: User
+
+
+@app.post("/auth/login")
+def log_in(credentials: Credentials, request: Request, users: Users) -> LoginResult:
+    result = users.authenticate(credentials.username, credentials.password)
+    if result is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong username or password")
+    user, token_version = result
+    return LoginResult(
+        access_token=create_token(user.id, token_version, request.state.jwt_secret),
+        expires_in=int(TOKEN_LIFETIME.total_seconds()),
+        user=user,
+    )
+
+
+@app.get("/auth/me")
+def get_signed_in_user(user: CurrentUser) -> User:
+    return user
+
+
+@app.exception_handler(UserNotFound)
+async def resource_not_found(_: Request, error: Exception) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(error)})
+
+
+@app.exception_handler(UsernameTaken)
+async def conflict(_: Request, error: Exception) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={"detail": str(error)})
+
+
+@app.exception_handler(UnknownRestaurants)
+async def invalid_request(_: Request, error: Exception) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": str(error)}
+    )
+
+
+@admin.get("/users")
+def list_users(users: Users) -> list[User]:
+    return users.list_users()
+
+
+@admin.post("/users", status_code=status.HTTP_201_CREATED)
+def create_user(user: UserInput, users: Users) -> User:
+    return users.create_user(user)
+
+
+@admin.patch("/users/{user_id}")
+def update_user(user_id: int, changes: UserUpdate, users: Users, current: CurrentUser) -> User:
+    """Change a user. Admins can't demote or deactivate themselves, so one always remains."""
+    demoted = changes.get("role", Role.ADMIN) != Role.ADMIN
+    if user_id == current.id and (demoted or changes.get("is_active") is False):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "You can't remove your own admin access. Ask another admin."
+        )
+    return users.update_user(user_id, changes)
 
 
 def get_repository(request: Request) -> RestaurantMenuRepository:
@@ -50,7 +154,7 @@ def get_repository(request: Request) -> RestaurantMenuRepository:
 Repository = Annotated[RestaurantMenuRepository, Depends(get_repository)]
 
 
-@app.post("/restaurants", status_code=status.HTTP_201_CREATED)
+@admin.post("/restaurants", status_code=status.HTTP_201_CREATED)
 def create_restaurant(restaurant: RestaurantInput, repository: Repository) -> Restaurant:
     return repository.create_restaurant(
         restaurant.name, restaurant.location, restaurant.table_count
@@ -58,11 +162,12 @@ def create_restaurant(restaurant: RestaurantInput, repository: Repository) -> Re
 
 
 @app.get("/restaurants")
-def list_restaurants(repository: Repository) -> list[Restaurant]:
-    return repository.list_restaurants()
+def list_restaurants(repository: Repository, user: CurrentUser) -> list[Restaurant]:
+    """Admins see every restaurant, captains only the ones allocated to them."""
+    return [r for r in repository.list_restaurants() if user.can_access_restaurant(r.id)]
 
 
-@app.get("/restaurants/{restaurant_id}")
+@app.get("/restaurants/{restaurant_id}", dependencies=[RestaurantAccess])
 def get_restaurant(restaurant_id: int, repository: Repository) -> Restaurant:
     restaurant = repository.get_restaurant(restaurant_id)
     if restaurant is None:
@@ -84,12 +189,12 @@ async def menu_resource_not_found(_: Request, error: MenuResourceNotFound) -> JS
     )
 
 
-@app.post("/menus", status_code=status.HTTP_201_CREATED)
+@admin.post("/menus", status_code=status.HTTP_201_CREATED)
 def create_menu(menu: MenuInput, repository: Menus) -> Menu:
     return repository.create_menu(menu.name, menu.brand)
 
 
-@app.get("/menus")
+@admin.get("/menus")
 def list_menus(repository: Menus) -> list[Menu]:
     return repository.list_menus()
 
@@ -145,7 +250,7 @@ async def menu_item_batch_rejected(_: Request, error: MenuItemBatchRejected) -> 
     )
 
 
-@app.post(
+@admin.post(
     "/menus/{menu_id}/items",
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(reject_repeated_portion_labels)],
@@ -154,7 +259,7 @@ def add_menu_item(menu_id: int, item: MenuItemInput, repository: Menus) -> MenuI
     return repository.add_menu_item(menu_id, item)
 
 
-@app.post(
+@admin.post(
     "/menus/{menu_id}/items/batch",
     dependencies=[Depends(reject_repeated_portion_labels_in_batch)],
 )
@@ -168,16 +273,19 @@ def save_menu_items(menu_id: int, batch: MenuItemBatch, repository: Menus) -> Me
 
 
 @app.get("/menus/{menu_id}")
-def get_menu_with_items(menu_id: int, repository: Menus) -> MenuWithItems:
+def get_menu_with_items(menu_id: int, repository: Menus, user: CurrentUser) -> MenuWithItems:
+    """Captains can open a menu only if one of their restaurants serves it."""
+    if user.role != Role.ADMIN and not repository.is_served_at_any(menu_id, user.restaurant_ids):
+        raise MenuResourceNotFound("Menu not found")
     return repository.get_menu_with_items(menu_id)
 
 
-@app.patch("/menu-items/{item_id}", dependencies=[Depends(reject_repeated_portion_labels)])
+@admin.patch("/menu-items/{item_id}", dependencies=[Depends(reject_repeated_portion_labels)])
 def update_menu_item(item_id: int, changes: MenuItemUpdate, repository: Menus) -> MenuItem:
     return repository.update_menu_item(item_id, changes)
 
 
-@app.post(
+@admin.post(
     "/restaurants/{restaurant_id}/menus/{menu_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
@@ -185,6 +293,9 @@ def assign_menu_to_restaurant(restaurant_id: int, menu_id: int, repository: Menu
     repository.assign_menu_to_restaurant(restaurant_id, menu_id)
 
 
-@app.get("/restaurants/{restaurant_id}/menus")
+@app.get("/restaurants/{restaurant_id}/menus", dependencies=[RestaurantAccess])
 def list_menus_by_restaurant(restaurant_id: int, repository: Menus) -> list[Menu]:
     return repository.list_menus_by_restaurant(restaurant_id)
+
+
+app.include_router(admin)

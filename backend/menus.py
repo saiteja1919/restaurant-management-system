@@ -1,4 +1,5 @@
 import re
+from collections.abc import Iterable
 from typing import Annotated
 
 from pydantic import (
@@ -207,6 +208,16 @@ class MenuRepository:
         with Session(self._engine) as session:
             rows = session.scalars(select(_MenuRow).order_by(_MenuRow.id))
             return [Menu.model_validate(row) for row in rows]
+
+    def is_served_at_any(self, menu_id: int, restaurant_ids: Iterable[int]) -> bool:
+        if not SQLITE_INTEGER_MIN <= menu_id <= SQLITE_INTEGER_MAX:
+            return False
+        query = select(_RestaurantMenuRow.menu_id).where(
+            _RestaurantMenuRow.menu_id == menu_id,
+            _RestaurantMenuRow.restaurant_id.in_(restaurant_ids),
+        )
+        with Session(self._engine) as session:
+            return session.scalars(query).first() is not None
 
     def assign_menu_to_restaurant(self, restaurant_id: int, menu_id: int) -> None:
         self._require_restaurant(restaurant_id)

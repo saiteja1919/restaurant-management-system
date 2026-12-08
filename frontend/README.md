@@ -27,6 +27,9 @@ npm run build      # type-check + production build into dist/
 | `/restaurants/:id` | Restaurant profile, assigned menus, assign / create-and-assign menu | `GET /restaurants/{id}`, `GET /restaurants/{id}/menus`, `POST /menus`, `POST /restaurants/{id}/menus/{menu_id}` |
 | `/menus` | Menu catalog with item count, brand and where each menu is served | `GET /restaurants/{id}/menus`, `GET /menus/{id}`, `POST /menus` |
 | `/menus/:id` | Menu items grouped by category; add / edit items with portion prices; CSV import & export | `GET /menus/{id}`, `POST /menus/{id}/items`, `PATCH /menu-items/{id}`, `POST /menus/{id}/items/batch` |
+| `/staff` | Users, roles and restaurant allocation (admin) | `GET /users`, `POST /users`, `PATCH /users/{id}` |
+
+Signed-out visitors see the sign-in page. Captains only get their allocated restaurants; everything else is for admins.
 
 Validation errors from FastAPI (422) are shown next to the matching form field.
 
@@ -50,6 +53,7 @@ id,name,category,description,image_url,price:standard,price:Half,price:Full
 
 - `src/lib/api.ts` — typed API client and error handling
 - `src/lib/menu-catalog.ts` — combines menus with where they are served
+- `src/app.tsx` — routes for each role; `src/providers/auth-provider.tsx` — sign-in state
 - `src/pages/` — one file per route
-- `src/components/layout/`, `feedback/`, `restaurants/`, `menus/` — app components
+- `src/components/layout/`, `feedback/`, `restaurants/`, `menus/`, `users/` — app components
 - `src/components/base/`, `application/`, `foundations/` — Untitled UI library components (add more with `npx untitledui@latest add <name>`)

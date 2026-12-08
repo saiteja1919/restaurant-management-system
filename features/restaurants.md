@@ -40,5 +40,4 @@ The [Menus feature](menus.md) owns menu assignments and uses restaurant IDs to l
 
 ## Open questions
 
-- Should managers only see their own restaurant?
 - Should the owner get reports, such as daily sales per restaurant or per brand?

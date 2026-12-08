@@ -11,7 +11,7 @@ export interface Catalog {
     menusByRestaurant: Map<number, Menu[]>;
 }
 
-/** Every restaurant and menu, and which menus are served where. */
+/** Every restaurant and menu, and which menus are served where. Admins only. */
 export async function loadCatalog(): Promise<Catalog> {
     const [restaurants, allMenus] = await Promise.all([api.listRestaurants(), api.listMenus()]);
     const [assigned, details] = await Promise.all([

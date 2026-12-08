@@ -5,7 +5,9 @@ A restaurant management system for owners and in-restaurant managers, covering o
 ## Users
 
 - **Owner / main admin:** owns one or more restaurants at different locations and manages their menus.
-- **In-restaurant manager:** takes guest orders, handles billing and checkout, and records expenses.
+- **Captain:** works at the restaurants allocated to them.
+
+Managers use the same admin role as the owner. See [users and access](features/users.md).
 
 ## Order types
 
@@ -21,4 +23,4 @@ A restaurant management system for owners and in-restaurant managers, covering o
 
 ## Feature files
 
-Feature specs are in the `features/` directory. They cover [restaurants](features/restaurants.md), [menus](features/menus.md), orders, checkout and payment, promo codes, subscriptions, and expenses.
+Feature specs are in the `features/` directory. They cover [restaurants](features/restaurants.md), [menus](features/menus.md), [users and access](features/users.md), orders, checkout and payment, promo codes, subscriptions, and expenses.
