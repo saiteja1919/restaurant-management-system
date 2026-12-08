@@ -200,6 +200,26 @@ def get_billing_repository(request: Request) -> BillingRepository:
 Billing = Annotated[BillingRepository, Depends(get_billing_repository)]
 
 
+@admin.put("/restaurants/{restaurant_id}")
+def update_restaurant(
+    restaurant_id: int, restaurant: RestaurantInput, repository: Repository, billing: Billing
+) -> Restaurant:
+    if repository.get_restaurant(restaurant_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Restaurant not found")
+    busy = [bill.table_number for bill in billing.list_open_bills(restaurant_id)]
+    if busy and max(busy) > restaurant.table_count:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Table {max(busy)} has an open bill. Close it before removing the table.",
+        )
+    updated = repository.update_restaurant(
+        restaurant_id, restaurant.name, restaurant.location, restaurant.table_count
+    )
+    if updated is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Restaurant not found")
+    return updated
+
+
 def get_menu_repository(request: Request) -> MenuRepository:
     return request.state.menu_repository
 

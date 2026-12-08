@@ -8,7 +8,7 @@ import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { ErrorBanner } from "@/components/feedback/error-banner";
 import { PageHeader } from "@/components/layout/page-header";
-import { CreateRestaurantModal } from "@/components/restaurants/create-restaurant-modal";
+import { RestaurantModal } from "@/components/restaurants/restaurant-modal";
 import { RestaurantAvatar } from "@/components/restaurants/restaurant-avatar";
 import { loadCatalog } from "@/lib/menu-catalog";
 import { useAsync } from "@/lib/use-async";
@@ -140,10 +140,10 @@ export const Restaurants = () => {
                 )}
             </TableCard.Root>
 
-            <CreateRestaurantModal
+            <RestaurantModal
                 isOpen={isAdding}
                 onOpenChange={setIsAdding}
-                onCreated={(r) => {
+                onSaved={(r) => {
                     void reload();
                     navigate(`/restaurants/${r.id}`);
                 }}

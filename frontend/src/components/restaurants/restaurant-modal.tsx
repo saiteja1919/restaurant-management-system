@@ -5,13 +5,15 @@ import { Input } from "@/components/base/input/input";
 import { InputNumber } from "@/components/base/input/input-number";
 import { ApiError, type Restaurant, api } from "@/lib/api";
 
-interface CreateRestaurantModalProps {
+interface RestaurantModalProps {
     isOpen: boolean;
     onOpenChange: (isOpen: boolean) => void;
-    onCreated: (restaurant: Restaurant) => void;
+    /** When set, the modal edits this restaurant instead of adding one. */
+    restaurant?: Restaurant;
+    onSaved: (restaurant: Restaurant) => void;
 }
 
-export const CreateRestaurantModal = ({ isOpen, onOpenChange, onCreated }: CreateRestaurantModalProps) => {
+export const RestaurantModal = ({ isOpen, onOpenChange, restaurant, onSaved }: RestaurantModalProps) => {
     const [name, setName] = useState("");
     const [location, setLocation] = useState("");
     const [tableCount, setTableCount] = useState<number>(10);
@@ -20,19 +22,19 @@ export const CreateRestaurantModal = ({ isOpen, onOpenChange, onCreated }: Creat
 
     useEffect(() => {
         if (isOpen) {
-            setName("");
-            setLocation("");
-            setTableCount(10);
+            setName(restaurant?.name ?? "");
+            setLocation(restaurant?.location ?? "");
+            setTableCount(restaurant?.table_count ?? 10);
             setError(undefined);
         }
-    }, [isOpen]);
+    }, [isOpen, restaurant]);
 
     const submit = async () => {
         setIsSubmitting(true);
         setError(undefined);
         try {
-            const restaurant = await api.createRestaurant({ name, location, table_count: tableCount });
-            onCreated(restaurant);
+            const input = { name, location, table_count: tableCount };
+            onSaved(restaurant ? await api.updateRestaurant(restaurant.id, input) : await api.createRestaurant(input));
             onOpenChange(false);
         } catch (err) {
             setError(err as ApiError);
@@ -49,9 +51,9 @@ export const CreateRestaurantModal = ({ isOpen, onOpenChange, onCreated }: Creat
             isOpen={isOpen}
             onOpenChange={onOpenChange}
             icon={Building02}
-            title="Add a restaurant"
-            description="Register a new location. You can assign menus to it afterwards."
-            submitLabel="Add restaurant"
+            title={restaurant ? `Edit ${restaurant.name}` : "Add a restaurant"}
+            description={restaurant ? "Change its name, location or number of tables." : "Register a new location. You can assign menus to it afterwards."}
+            submitLabel={restaurant ? "Save changes" : "Add restaurant"}
             isSubmitting={isSubmitting}
             isSubmitDisabled={!name.trim() || !location.trim() || Number.isNaN(tableCount)}
             error={hasFieldErrors ? undefined : error?.message}

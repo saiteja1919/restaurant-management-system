@@ -31,12 +31,14 @@ The [Menus feature](menus.md) owns menu assignments and uses restaurant IDs to l
 
 - `create_restaurant(name, location, table_count) -> Restaurant`
 - `get_restaurant(restaurant_id) -> Restaurant | None`
+- `update_restaurant(restaurant_id, name, location, table_count) -> Restaurant | None`
 - `list_restaurants() -> list[Restaurant]`
 
 ### FastAPI endpoints (REST/JSON)
 - `POST /restaurants` — create a restaurant
 - `GET /restaurants` — list restaurants
 - `GET /restaurants/{restaurant_id}` — get restaurant details
+- `PUT /restaurants/{restaurant_id}` — admin only; change name, location and table count. Returns `409` if a table being removed has an open bill
 
 ## Open questions
 

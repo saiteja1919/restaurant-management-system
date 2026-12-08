@@ -7,7 +7,7 @@ import { ErrorBanner } from "@/components/feedback/error-banner";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatCard, StatCardSkeleton } from "@/components/layout/stat-card";
 import { CreateMenuModal } from "@/components/menus/create-menu-modal";
-import { CreateRestaurantModal } from "@/components/restaurants/create-restaurant-modal";
+import { RestaurantModal } from "@/components/restaurants/restaurant-modal";
 import { RestaurantAvatar } from "@/components/restaurants/restaurant-avatar";
 import { loadCatalog } from "@/lib/menu-catalog";
 import { useAsync } from "@/lib/use-async";
@@ -138,7 +138,7 @@ export const Dashboard = () => {
                 </section>
             </div>
 
-            <CreateRestaurantModal isOpen={isAddingRestaurant} onOpenChange={setIsAddingRestaurant} onCreated={() => void reload()} />
+            <RestaurantModal isOpen={isAddingRestaurant} onOpenChange={setIsAddingRestaurant} onSaved={() => void reload()} />
             <CreateMenuModal isOpen={isAddingMenu} onOpenChange={setIsAddingMenu} onCreated={() => void reload()} />
         </>
     );

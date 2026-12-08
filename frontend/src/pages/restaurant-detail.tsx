@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, BookOpen01, Grid01, Link01, MarkerPin01, Plus, Receipt, Tag01 } from "@untitledui/icons";
+import { ArrowLeft, BookOpen01, Edit01, Grid01, Link01, MarkerPin01, Plus, Receipt, Tag01 } from "@untitledui/icons";
 import { Link, useParams } from "react-router";
 import { EmptyState } from "@/components/application/empty-state/empty-state";
 import { Badge } from "@/components/base/badges/badges";
@@ -9,6 +9,7 @@ import { FeaturedIcon } from "@/components/foundations/featured-icon/featured-ic
 import { StatCard } from "@/components/layout/stat-card";
 import { AssignMenuModal } from "@/components/menus/assign-menu-modal";
 import { CreateMenuModal } from "@/components/menus/create-menu-modal";
+import { RestaurantModal } from "@/components/restaurants/restaurant-modal";
 import { RestaurantAvatar } from "@/components/restaurants/restaurant-avatar";
 import { ApiError, type Menu, api } from "@/lib/api";
 import { loadCatalog } from "@/lib/menu-catalog";
@@ -23,6 +24,7 @@ export const RestaurantDetail = () => {
 
     const [isAssigning, setIsAssigning] = useState(false);
     const [isCreating, setIsCreating] = useState(false);
+    const [isEditing, setIsEditing] = useState(false);
 
     const assignedIds = useMemo(() => new Set((menus.data ?? []).map((m) => m.id)), [menus.data]);
     const sharedWith = (menuId: number) =>
@@ -91,6 +93,9 @@ export const RestaurantDetail = () => {
                             )}
                         </div>
                         <div className="flex flex-wrap gap-3">
+                            <Button color="secondary" size="md" iconLeading={Edit01} onClick={() => setIsEditing(true)} isDisabled={!r}>
+                                Edit
+                            </Button>
                             <Button color="secondary" size="md" iconLeading={Receipt} href={`/restaurants/${restaurantId}/tables`}>
                                 Tables & billing
                             </Button>
@@ -183,6 +188,7 @@ export const RestaurantDetail = () => {
 
             {r && (
                 <>
+                    <RestaurantModal isOpen={isEditing} onOpenChange={setIsEditing} restaurant={r} onSaved={() => void restaurant.reload()} />
                     <AssignMenuModal
                         isOpen={isAssigning}
                         onOpenChange={setIsAssigning}

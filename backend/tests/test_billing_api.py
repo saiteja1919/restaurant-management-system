@@ -179,6 +179,14 @@ def test_a_captain_cannot_touch_a_bill_at_another_restaurant(two_teas, sign_in):
     assert two_teas.admin.get(path).json() == bill
 
 
+def test_tables_with_an_open_bill_cannot_be_removed(two_teas):
+    details = {"name": "Riverside", "location": "North", "table_count": 0}
+    assert two_teas.admin.put("/restaurants/1", json=details).status_code == 409
+    updated = two_teas.admin.put("/restaurants/1", json={**details, "table_count": 1})
+    assert updated.json() == {"id": 1, **details, "table_count": 1}
+    assert two_teas.admin.put("/restaurants/9", json=details).status_code == 404
+
+
 def test_simultaneous_orders_and_payments_stay_consistent(two_teas):
     service = two_teas
     tea = {"items": [{"menu_item_id": service.items["Tea"], "portion": "standard", "quantity": 1}]}
