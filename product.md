@@ -4,20 +4,25 @@ A restaurant management system for owners and restaurant staff, covering order t
 
 ## Implementation progress
 
-**Next backend milestone** — Support placing and editing takeaway orders using the restaurant's assigned menus. Each order requires a customer name and gets a pickup number. Phone, email, and comments on item changes are optional. Ask owners how menu price changes should affect orders in progress before adding support for repricing. [Orders spec](features/orders.md)
+The next backend milestone is **takeaway checkout**. [Checkout and payment spec](features/checkout-and-payment.md)
 
-**Next frontend task** — Connect menu item creation and editing to the existing API. When a user edits one portion price, send the full `prices` map with the other portions preserved. [Menus spec](features/menus.md#fastapi-endpoints)
+The next frontend task is to **connect takeaway order entry to the existing API**. [Orders spec](features/orders.md#fastapi-endpoints)
 
 | Feature | Status |
 | :--- | :--- |
 | [Restaurant setup](features/restaurants.md) | Backend and frontend implemented |
 | [Menu setup and restaurant assignment](features/menus.md) | Backend and frontend implemented |
-| [Menu items and portion prices](features/menus.md) | Backend implemented. Frontend integration pending. |
-| [Takeaway orders](features/orders.md) | Next backend milestone. Dine-in can follow later. |
-| [Checkout and payment](features/checkout-and-payment.md) | Planned after orders. Log split payments across card, UPI, and cash. |
+| [Menu items and portion prices](features/menus.md) | Backend and frontend implemented for item creation and editing. |
+| [Menu item CSV import and export](frontend/README.md#bulk-menu-items-csv) | Frontend supports CSV import and export. The backend saves imported items in a single batch. |
+| [Takeaway orders](features/orders.md) | Backend implemented for placement, pickup lookup by location, item edits, and abandonment. Frontend integration is pending. |
+| [Dine-in orders](features/orders.md) | Deferred. |
+| [Checkout](features/checkout-and-payment.md) | Planned. Finalize a bill from a saved takeaway order. |
+| [Payment recording](features/checkout-and-payment.md) | Planned after checkout. Record split payments across card, UPI, and cash. |
 | [Promo codes](features/promo-codes.md) | Planned for checkout |
 | [Meal subscriptions](features/subscriptions.md) | Planned. Monthly billing and payment. |
 | [Expenses](features/expenses.md) | Planned. Can be developed independently of checkout. |
+
+The takeaway backend temporarily blocks menu price changes for portions used by orders in progress while owners decide the repricing policy. [Temporary price-change rule](features/orders.md#temporary-rule-for-menu-price-changes)
 
 ## Users
 
