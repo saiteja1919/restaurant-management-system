@@ -76,6 +76,74 @@ export interface LoginResult {
     user: User;
 }
 
+export type PaymentMethod = "upi" | "cash";
+
+export interface BillItem {
+    id: number;
+    menu_item_id: number;
+    name: string;
+    portion: string;
+    unit_price: string;
+    quantity: number;
+    amount: string;
+}
+
+export interface AccountingEntry {
+    id: number;
+    bill_id: number;
+    restaurant_id: number;
+    table_number: number;
+    customer: { id: number; name: string; phone: string };
+    method: PaymentMethod;
+    amount: string;
+    upi_reference: string | null;
+    received_by: string;
+    received_at: string;
+}
+
+export interface Bill {
+    id: number;
+    restaurant_id: number;
+    table_number: number;
+    status: "open" | "paid" | "void";
+    opened_at: string;
+    opened_by: string;
+    items: BillItem[];
+    total: string;
+    payment: AccountingEntry | null;
+}
+
+export interface OrderItem {
+    menu_item_id: number;
+    portion: string;
+    quantity: number;
+}
+
+export interface PaymentInput {
+    method: PaymentMethod;
+    customer: { name: string; phone: string };
+    /** The total shown to the guest; the API refuses the payment if the bill has changed since. */
+    expected_total: string;
+    upi_reference: string | null;
+}
+
+export interface AccountingPage {
+    entries: AccountingEntry[];
+    count: number;
+    cash_total: string;
+    upi_total: string;
+    total: string;
+}
+
+export interface AccountingFilters {
+    restaurant_id?: number;
+    method?: PaymentMethod;
+    received_from?: string;
+    received_before?: string;
+    limit?: number;
+    offset?: number;
+}
+
 /** Server-side limit on entries per batch request. */
 export const MAX_BATCH_ITEMS = 1000;
 
@@ -180,4 +248,16 @@ export const api = {
         request<MenuItemBatchResult>(`/menus/${menuId}/items/batch`, { method: "POST", body: JSON.stringify({ items }) }),
     updateMenuItem: (itemId: number, changes: MenuItemUpdate) =>
         request<MenuItem>(`/menu-items/${itemId}`, { method: "PATCH", body: JSON.stringify(changes) }),
+
+    listOpenBills: (restaurantId: number) => request<Bill[]>(`/restaurants/${restaurantId}/bills`),
+    addToTable: (restaurantId: number, table: number, items: OrderItem[]) =>
+        request<Bill>(`/restaurants/${restaurantId}/tables/${table}/items`, { method: "POST", body: JSON.stringify({ items }) }),
+    reduceBillItem: (billId: number, billItemId: number, quantity: number, reason: string) =>
+        request<Bill>(`/bills/${billId}/items/${billItemId}`, { method: "PATCH", body: JSON.stringify({ quantity, reason }) }),
+    payBill: (billId: number, payment: PaymentInput) => request<Bill>(`/bills/${billId}/payment`, { method: "POST", body: JSON.stringify(payment) }),
+    listAccounting: (filters: AccountingFilters) => {
+        const query = new URLSearchParams();
+        for (const [key, value] of Object.entries(filters)) if (value !== undefined) query.set(key, String(value));
+        return request<AccountingPage>(`/accounting?${query}`);
+    },
 };

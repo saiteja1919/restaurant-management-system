@@ -143,8 +143,11 @@ def verify_visible(as_user, username, names):
 @then(parsers.parse('"{username}" cannot open "{restaurant}"'))
 def verify_hidden_restaurant(as_user, ids, username, restaurant):
     captain, path = as_user(username), f"/restaurants/{ids[restaurant]}"
-    for suffix in ("", "/menus"):
+    for suffix in ("", "/menus", "/bills"):
         assert captain.get(path + suffix).status_code == 404
+    order = {"items": [{"menu_item_id": 1, "portion": "standard", "quantity": 1}]}
+    response = captain.post(f"{path}/tables/1/items", json=order)
+    assert (response.status_code, response.json()["detail"]) == (404, "Restaurant not found")
 
 
 @then(parsers.parse('"{username}" can open the menu "{menu}"'))
@@ -168,7 +171,12 @@ CAPTAIN_ROUTES = {
     ("get", "/restaurants"),
     ("get", "/restaurants/{restaurant_id}"),
     ("get", "/restaurants/{restaurant_id}/menus"),
+    ("get", "/restaurants/{restaurant_id}/bills"),
+    ("post", "/restaurants/{restaurant_id}/tables/{table_number}/items"),
     ("get", "/menus/{menu_id}"),
+    ("get", "/bills/{bill_id}"),
+    ("patch", "/bills/{bill_id}/items/{bill_item_id}"),
+    ("post", "/bills/{bill_id}/payment"),
 }
 
 
@@ -182,8 +190,9 @@ def test_every_route_needs_a_token_and_captains_only_reach_their_own(client, ano
 
     for method, path in routes:
         url = path.replace("{", "").replace("}", "")
-        for name in ("restaurant_id", "menu_id", "item_id", "user_id"):
+        for name in ("restaurant_id", "menu_id", "item_id", "user_id", "table_number", "bill_id"):
             url = url.replace(name, "1")
+        url = url.replace("bill_1", "1")
         body = {} if method == "get" else {"json": {}}
         assert anonymous.request(method, url, **body).status_code == 401, (method, path)
         if (method, path) not in CAPTAIN_ROUTES:

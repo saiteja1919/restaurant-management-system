@@ -2,6 +2,7 @@ import { Navigate, Outlet, Route, Routes } from "react-router";
 import { Button } from "@/components/base/buttons/button";
 import { ErrorBanner } from "@/components/feedback/error-banner";
 import { AppShell } from "@/components/layout/app-shell";
+import { Accounting } from "@/pages/accounting";
 import { Dashboard } from "@/pages/dashboard";
 import { Login } from "@/pages/login";
 import { MenuDetail } from "@/pages/menu-detail";
@@ -11,6 +12,8 @@ import { NotFound } from "@/pages/not-found";
 import { RestaurantDetail } from "@/pages/restaurant-detail";
 import { Restaurants } from "@/pages/restaurants";
 import { Staff } from "@/pages/staff";
+import { TableBilling } from "@/pages/table-billing";
+import { Tables } from "@/pages/tables";
 import { useAuth } from "@/providers/auth-provider";
 
 const Shell = () => (
@@ -40,6 +43,8 @@ export const App = () => {
         // A new key per user drops the previous user's data from memory.
         <Routes key={user.id}>
             <Route element={<Shell />}>
+                <Route path="/restaurants/:restaurantId/tables" element={<Tables />} />
+                <Route path="/restaurants/:restaurantId/tables/:table" element={<TableBilling />} />
                 {user.role === "admin" ? (
                     <>
                         <Route path="/" element={<Dashboard />} />
@@ -48,6 +53,7 @@ export const App = () => {
                         <Route path="/menus" element={<Menus />} />
                         <Route path="/menus/:menuId" element={<MenuDetail />} />
                         <Route path="/staff" element={<Staff />} />
+                        <Route path="/accounting" element={<Accounting />} />
                     </>
                 ) : (
                     <Route path="/" element={<MyRestaurants />} />

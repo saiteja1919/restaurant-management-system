@@ -1,4 +1,5 @@
-import { Building02, MarkerPin01 } from "@untitledui/icons";
+import { Building02, ChevronRight, MarkerPin01 } from "@untitledui/icons";
+import { Link } from "react-router";
 import { EmptyState } from "@/components/application/empty-state/empty-state";
 import { Badge } from "@/components/base/badges/badges";
 import { ErrorBanner } from "@/components/feedback/error-banner";
@@ -16,7 +17,7 @@ export const MyRestaurants = () => {
 
     return (
         <>
-            <PageHeader title={`Hello, ${user?.name}`} description="The restaurants allocated to you." />
+            <PageHeader title={`Hello, ${user?.name}`} description="Choose a restaurant to see its tables and start billing." />
             {error && <ErrorBanner error={error} onRetry={reload} />}
             {!error && !data?.length && (
                 <div className="rounded-xl bg-primary px-4 py-16 shadow-xs ring-1 ring-secondary">
@@ -34,7 +35,10 @@ export const MyRestaurants = () => {
             <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 {data?.map((r) => (
                     <li key={r.id}>
-                        <div className="flex items-center gap-4 rounded-xl bg-primary p-5 shadow-xs ring-1 ring-secondary">
+                        <Link
+                            to={`/restaurants/${r.id}/tables`}
+                            className="flex items-center gap-4 rounded-xl bg-primary p-5 shadow-xs ring-1 ring-secondary outline-focus-ring transition duration-100 ease-linear hover:ring-primary focus-visible:outline-2"
+                        >
                             <RestaurantAvatar name={r.name} size="lg" />
                             <div className="min-w-0 flex-1">
                                 <p className="truncate text-md font-semibold text-primary">{r.name}</p>
@@ -46,7 +50,8 @@ export const MyRestaurants = () => {
                             <Badge color="gray" size="sm">
                                 {plural(r.table_count, "table")}
                             </Badge>
-                        </div>
+                            <ChevronRight className="size-5 shrink-0 text-fg-quaternary" aria-hidden="true" />
+                        </Link>
                     </li>
                 ))}
             </ul>

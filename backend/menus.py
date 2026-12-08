@@ -53,13 +53,13 @@ def _normalize_portion_labels(prices: dict[str, int]) -> dict[str, int]:
 
 
 _ItemText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-_PriceInPaise = Annotated[
+PriceInPaise = Annotated[
     int,
     Field(le=SQLITE_INTEGER_MAX),
     BeforeValidator(_parse_rupee_price, json_schema_input_type=str),
 ]
 _PortionPrices = Annotated[
-    dict[str, _PriceInPaise], Field(min_length=1), AfterValidator(_normalize_portion_labels)
+    dict[str, PriceInPaise], Field(min_length=1), AfterValidator(_normalize_portion_labels)
 ]
 
 
@@ -218,6 +218,18 @@ class MenuRepository:
         )
         with Session(self._engine) as session:
             return session.scalars(query).first() is not None
+
+    def get_served_items(self, restaurant_id: int, item_ids: Iterable[int]) -> dict[int, MenuItem]:
+        """The requested items that are on a menu assigned to this restaurant, by ID."""
+        query = (
+            select(_MenuItemRow)
+            .join(_RestaurantMenuRow, _RestaurantMenuRow.menu_id == _MenuItemRow.menu_id)
+            .where(
+                _RestaurantMenuRow.restaurant_id == restaurant_id, _MenuItemRow.id.in_(item_ids)
+            )
+        )
+        with Session(self._engine) as session:
+            return {row.id: MenuItem.model_validate(row) for row in session.scalars(query)}
 
     def assign_menu_to_restaurant(self, restaurant_id: int, menu_id: int) -> None:
         self._require_restaurant(restaurant_id)

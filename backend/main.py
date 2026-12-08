@@ -3,11 +3,11 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel
 
 from auth import (
     TOKEN_LIFETIME,
@@ -18,7 +18,19 @@ from auth import (
     require_restaurant_access,
     require_valid_token,
 )
-from database import DATABASE_URL, Base, create_database_engine
+from billing import (
+    AccountingPage,
+    Bill,
+    BillingConflict,
+    BillingRepository,
+    BillingResourceNotFound,
+    BillItemReduction,
+    InvalidOrder,
+    OrderInput,
+    PaymentInput,
+    PaymentMethod,
+)
+from database import DATABASE_URL, SQLITE_INTEGER_MAX, Base, create_database_engine
 from menus import (
     Menu,
     MenuInput,
@@ -53,11 +65,14 @@ async def lifespan(
     try:
         Base.metadata.create_all(engine)
         restaurants = RestaurantMenuRepository(engine)
+        menus = MenuRepository(engine, restaurants)
+        users = UserRepository(engine, restaurants)
         yield {
             "jwt_secret": load_secret(),
             "restaurant_repository": restaurants,
-            "menu_repository": MenuRepository(engine, restaurants),
-            "user_repository": UserRepository(engine, restaurants),
+            "menu_repository": menus,
+            "user_repository": users,
+            "billing_repository": BillingRepository(engine, restaurants, menus, users),
         }
     finally:
         engine.dispose()
@@ -110,16 +125,19 @@ def get_signed_in_user(user: CurrentUser) -> User:
 
 
 @app.exception_handler(UserNotFound)
+@app.exception_handler(BillingResourceNotFound)
 async def resource_not_found(_: Request, error: Exception) -> JSONResponse:
     return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(error)})
 
 
 @app.exception_handler(UsernameTaken)
+@app.exception_handler(BillingConflict)
 async def conflict(_: Request, error: Exception) -> JSONResponse:
     return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={"detail": str(error)})
 
 
 @app.exception_handler(UnknownRestaurants)
+@app.exception_handler(InvalidOrder)
 async def invalid_request(_: Request, error: Exception) -> JSONResponse:
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": str(error)}
@@ -173,6 +191,13 @@ def get_restaurant(restaurant_id: int, repository: Repository) -> Restaurant:
     if restaurant is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Restaurant not found")
     return restaurant
+
+
+def get_billing_repository(request: Request) -> BillingRepository:
+    return request.state.billing_repository
+
+
+Billing = Annotated[BillingRepository, Depends(get_billing_repository)]
 
 
 def get_menu_repository(request: Request) -> MenuRepository:
@@ -296,6 +321,75 @@ def assign_menu_to_restaurant(restaurant_id: int, menu_id: int, repository: Menu
 @app.get("/restaurants/{restaurant_id}/menus", dependencies=[RestaurantAccess])
 def list_menus_by_restaurant(restaurant_id: int, repository: Menus) -> list[Menu]:
     return repository.list_menus_by_restaurant(restaurant_id)
+
+
+@app.get("/restaurants/{restaurant_id}/bills", dependencies=[RestaurantAccess])
+def list_open_bills(restaurant_id: int, repository: Repository, billing: Billing) -> list[Bill]:
+    """Open bills, one per occupied table."""
+    if repository.get_restaurant(restaurant_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Restaurant not found")
+    return billing.list_open_bills(restaurant_id)
+
+
+@app.post(
+    "/restaurants/{restaurant_id}/tables/{table_number}/items", dependencies=[RestaurantAccess]
+)
+def add_items_to_table(
+    restaurant_id: int, table_number: int, order: OrderInput, billing: Billing, user: CurrentUser
+) -> Bill:
+    """Add items to the table's bill. The first order opens the bill."""
+    return billing.add_items(restaurant_id, table_number, order.items, user.id)
+
+
+def get_accessible_bill(bill_id: int, billing: Billing, user: CurrentUser) -> Bill:
+    bill = billing.get_bill(bill_id)
+    if not user.can_access_restaurant(bill.restaurant_id):
+        raise BillingResourceNotFound("Bill not found")
+    return bill
+
+
+AccessibleBill = Annotated[Bill, Depends(get_accessible_bill)]
+
+
+@app.get("/bills/{bill_id}")
+def get_bill(bill: AccessibleBill) -> Bill:
+    return bill
+
+
+@app.patch("/bills/{bill_id}/items/{bill_item_id}")
+def reduce_bill_item(
+    bill_item_id: int,
+    change: BillItemReduction,
+    bill: AccessibleBill,
+    billing: Billing,
+    user: CurrentUser,
+) -> Bill:
+    """Lower an item's quantity (0 removes it). A reason is required and kept in the history."""
+    return billing.reduce_item(bill.id, bill_item_id, change, user.id)
+
+
+@app.post("/bills/{bill_id}/payment")
+def pay_bill(
+    payment: PaymentInput, bill: AccessibleBill, billing: Billing, user: CurrentUser
+) -> Bill:
+    """Record a cash or UPI payment with the customer's details and close the bill."""
+    return billing.pay_bill(bill.id, payment, user.id)
+
+
+@admin.get("/accounting")
+def list_accounting(
+    billing: Billing,
+    restaurant_id: Annotated[int | None, Query(ge=0, le=SQLITE_INTEGER_MAX)] = None,
+    method: PaymentMethod | None = None,
+    received_from: AwareDatetime | None = None,
+    received_before: AwareDatetime | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0, le=SQLITE_INTEGER_MAX)] = 0,
+) -> AccountingPage:
+    """Payments received, newest first, with cash and UPI totals for the same filters."""
+    return billing.list_accounting(
+        restaurant_id, method, received_from, received_before, limit, offset
+    )
 
 
 app.include_router(admin)

@@ -16,7 +16,7 @@ Technical decisions for the restaurant management system.
 
 - Data model per feature (to be defined feature by feature, starting with restaurants and menus)
 - Promo code validation rules against the internal database
-- Payment logging schema (split payments, no gateway integration)
+- Split payments (single UPI or cash payments are logged in `accounting`)
 
 ## Constraints so far
 

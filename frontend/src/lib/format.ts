@@ -7,4 +7,8 @@ export const formatRupees = (amount: string) => {
     return value % 1 === 0 ? rupees.format(value) : rupees.format(value).replace(/(\.\d)$/, "$10");
 };
 
+/** "40.50" → 4050. Sums are done in whole paise to avoid rounding errors. */
+export const toPaise = (amount: string) => Math.round(Number(amount) * 100);
+export const fromPaise = (paise: number) => (paise / 100).toFixed(2);
+
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
