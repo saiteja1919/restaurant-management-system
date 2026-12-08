@@ -52,14 +52,44 @@ export function downloadTemplate(portions: string[]) {
 
 const PRICE_RE = /^[0-9]+(\.[0-9]{1,2})?$/;
 
-export interface CsvRow {
+/** A row's cells as typed, before checking. */
+export interface CsvValues {
     /** 1-based line number in the file (header is line 1). */
     line: number;
+    id: string;
+    name: string;
+    category: string;
+    description: string;
+    image_url: string;
+    /** One per price column, including empty ones. */
+    prices: { label: string; amount: string }[];
+}
+
+export interface RowError {
+    field: "id" | "name" | "category" | "price";
+    message: string;
+}
+
+export interface CsvRow {
+    line: number;
+    values: CsvValues;
     id: number | null;
     item: MenuItemInput;
-    errors: string[];
+    errors: RowError[];
     /** Set when this new item would repeat a name and category: why it won't be added. */
     duplicate?: string;
+    /** For a row with an id: what differs from the saved item. Empty when nothing does. */
+    changes?: ItemChange[];
+}
+
+export interface ItemChange {
+    /** "Name", "Category", "Description", "Image", or a portion label when `isPrice`. */
+    field: string;
+    isPrice: boolean;
+    /** Empty when the value is being added. */
+    from: string;
+    /** Empty when the value is being removed. */
+    to: string;
 }
 
 // ---------- CSV text <-> cells ----------
@@ -295,7 +325,7 @@ const tidy = (s: string) => s.split(/\s+/).filter(Boolean).join(" ").toLowerCase
 const duplicateKey = (item: { name: string; category: string }) => JSON.stringify([tidy(item.name), tidy(item.category)]);
 
 /** Marks new rows whose name and category are already on the menu (after this file's updates) or earlier in the file. */
-export function markDuplicates(rows: CsvRow[], items: MenuItem[]): CsvRow[] {
+function markDuplicates(rows: CsvRow[], items: MenuItem[]): CsvRow[] {
     const valid = rows.filter((r) => r.errors.length === 0);
     const updates = new Map(valid.filter((r) => r.id !== null).map((r) => [r.id, r.item]));
     const taken = new Map(items.map((i) => [duplicateKey(updates.get(i.id) ?? i), "Already on this menu"]));
@@ -310,13 +340,69 @@ export function markDuplicates(rows: CsvRow[], items: MenuItem[]): CsvRow[] {
     });
 }
 
+// ---------- what each row does ----------
+
+const cleanText = (s: string | null) => (s ?? "").replace(/\r\n?/g, "\n").trim();
+
+/** Same amount, same string: spreadsheets turn 40.00 into 40. */
+const cleanAmount = (amount: string) => {
+    const [rupees, paise = ""] = amount.split(".");
+    return `${rupees.replace(/^0+(?=\d)/, "")}.${paise.padEnd(2, "0")}`;
+};
+
+function findChanges(saved: MenuItem, next: MenuItemInput): ItemChange[] {
+    const changes: ItemChange[] = [];
+    const compareText = (field: string, before: string | null, after: string | null) => {
+        const [from, to] = [cleanText(before), cleanText(after)];
+        if (from !== to) changes.push({ field, isPrice: false, from, to });
+    };
+    compareText("Name", saved.name, next.name);
+    compareText("Category", saved.category, next.category);
+
+    // Portion order doesn't matter, so moving columns around isn't a change.
+    for (const label of new Set([...Object.keys(saved.prices), ...Object.keys(next.prices)])) {
+        const from = label in saved.prices ? cleanAmount(saved.prices[label]) : "";
+        const to = label in next.prices ? cleanAmount(next.prices[label]) : "";
+        if (from !== to) changes.push({ field: label, isPrice: true, from, to });
+    }
+
+    compareText("Description", saved.description, next.description);
+    compareText("Image", saved.image_url, next.image_url);
+    return changes;
+}
+
+/** Records on each row with an id how it differs from the item on the menu. */
+function markChanges(rows: CsvRow[], items: MenuItem[]): CsvRow[] {
+    const saved = new Map(items.map((i) => [i.id, i]));
+    return rows.map((r) => {
+        const item = r.id !== null && r.errors.length === 0 ? saved.get(r.id) : undefined;
+        return item ? { ...r, changes: findChanges(item, r.item) } : r;
+    });
+}
+
+/** In the order the import preview lists them. */
+const ROW_ACTIONS = ["update", "new", "error", "duplicate", "unchanged"] as const;
+export type RowAction = (typeof ROW_ACTIONS)[number];
+
+export function rowAction(row: CsvRow): RowAction {
+    if (row.errors.length > 0) return "error";
+    if (row.duplicate) return "duplicate";
+    if (row.id === null) return "new";
+    return row.changes?.length === 0 ? "unchanged" : "update";
+}
+
+/** Updates first and unchanged rows last, keeping file order within each group. */
+export function sortByAction(rows: CsvRow[]): CsvRow[] {
+    return rows.toSorted((a, b) => ROW_ACTIONS.indexOf(rowAction(a)) - ROW_ACTIONS.indexOf(rowAction(b)));
+}
+
 export interface ParsedCsv {
-    rows: CsvRow[];
+    rows: CsvValues[];
     /** Problems with the file as a whole (missing columns, empty file). */
     fileErrors: string[];
 }
 
-export function parseMenuItemsCsv(text: string, itemIdsOnMenu: Set<number>): ParsedCsv {
+export function parseMenuItemsCsv(text: string): ParsedCsv {
     const cells = parseCsv(text);
     if (cells.length === 0) return { rows: [], fileErrors: ["The file is empty."] };
 
@@ -343,36 +429,59 @@ export function parseMenuItemsCsv(text: string, itemIdsOnMenu: Set<number>): Par
     if (cells.length === 1) fileErrors.push("The file has a header but no item rows.");
     if (fileErrors.length) return { rows: [], fileErrors };
 
-    const seenIds = new Set<number>();
-    const rows = cells.slice(1).map((r, i): CsvRow => {
+    const rows = cells.slice(1).map((r, i): CsvValues => {
         const get = (index: number) => (index >= 0 ? (r[index] ?? "").trim() : "");
-        const errors: string[] = [];
-
-        const rawId = get(idCol);
-        let id: number | null = null;
-        if (rawId) {
-            id = Number(rawId);
-            if (!Number.isInteger(id)) errors.push(`id “${rawId}” is not a number`);
-            else if (!itemIdsOnMenu.has(id)) errors.push(`Item #${id} isn't on this menu (clear the id to add it as new)`);
-            else if (seenIds.has(id)) errors.push(`Item #${id} appears more than once`);
-            else seenIds.add(id);
-        }
-
-        const name = get(nameCol);
-        const category = get(categoryCol);
-        if (!name) errors.push("Name is required");
-        if (!category) errors.push("Category is required");
-
-        const { prices, errors: priceErrors } = validatePrices(priceCols.map(({ label, index }) => [label, get(index)]));
-        errors.push(...priceErrors);
-
         return {
             line: i + 2,
-            id: errors.length && id !== null && !Number.isInteger(id) ? null : id,
-            item: { name, category, description: get(descriptionCol) || null, image_url: get(imageCol) || null, prices },
+            id: get(idCol),
+            name: get(nameCol),
+            category: get(categoryCol),
+            description: get(descriptionCol),
+            image_url: get(imageCol),
+            prices: priceCols.map(({ label, index }) => ({ label, amount: get(index) })),
+        };
+    });
+    return { rows, fileErrors: [] };
+}
+
+function validateRows(rows: CsvValues[], items: MenuItem[]): CsvRow[] {
+    const idsOnMenu = new Set(items.map((i) => i.id));
+    const seenIds = new Set<number>();
+
+    return rows.map((values) => {
+        const errors: RowError[] = [];
+
+        let id: number | null = null;
+        if (values.id) {
+            const parsed = Number(values.id);
+            if (!Number.isInteger(parsed)) errors.push({ field: "id", message: `id “${values.id}” is not a number` });
+            else {
+                id = parsed;
+                if (!idsOnMenu.has(id)) errors.push({ field: "id", message: `Item #${id} isn't on this menu` });
+                else if (seenIds.has(id)) errors.push({ field: "id", message: `Item #${id} appears more than once` });
+                else seenIds.add(id);
+            }
+        }
+
+        const name = values.name.trim();
+        const category = values.category.trim();
+        if (!name) errors.push({ field: "name", message: "Name is required" });
+        if (!category) errors.push({ field: "category", message: "Category is required" });
+
+        const { prices, errors: priceErrors } = validatePrices(values.prices.map(({ label, amount }) => [label, amount]));
+        errors.push(...priceErrors.map((message) => ({ field: "price" as const, message })));
+
+        return {
+            line: values.line,
+            values,
+            id,
+            item: { name, category, description: values.description || null, image_url: values.image_url || null, prices },
             errors,
         };
     });
+}
 
-    return { rows, fileErrors: [] };
+/** Works out what importing each row would do to a menu with these items. Run it again after editing a row. */
+export function checkRows(rows: CsvValues[], items: MenuItem[]): CsvRow[] {
+    return markDuplicates(markChanges(validateRows(rows, items), items), items);
 }
