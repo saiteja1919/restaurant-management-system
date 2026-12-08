@@ -203,6 +203,11 @@ class MenuRepository:
             raise MenuResourceNotFound("Menu not found")
         return menu
 
+    def list_menus(self) -> list[Menu]:
+        with Session(self._engine) as session:
+            rows = session.scalars(select(_MenuRow).order_by(_MenuRow.id))
+            return [Menu.model_validate(row) for row in rows]
+
     def assign_menu_to_restaurant(self, restaurant_id: int, menu_id: int) -> None:
         self._require_restaurant(restaurant_id)
         with Session(self._engine) as session:

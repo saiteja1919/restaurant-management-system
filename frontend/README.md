@@ -49,9 +49,7 @@ id,name,category,description,image_url,price:standard,price:Half,price:Full
 ## Code layout
 
 - `src/lib/api.ts` — typed API client and error handling
-- `src/lib/menu-catalog.ts` — builds the menu list (see note below)
+- `src/lib/menu-catalog.ts` — combines menus with where they are served
 - `src/pages/` — one file per route
 - `src/components/layout/`, `feedback/`, `restaurants/`, `menus/` — app components
 - `src/components/base/`, `application/`, `foundations/` — Untitled UI library components (add more with `npx untitledui@latest add <name>`)
-
-**Note:** the backend has no `GET /menus` endpoint yet, so the menu catalog is assembled from each restaurant's assigned menus plus unassigned menus created in the current browser (kept in `localStorage`). Adding `GET /menus` to the backend would let `menu-catalog.ts` use it directly.

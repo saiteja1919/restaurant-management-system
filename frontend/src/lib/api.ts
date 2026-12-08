@@ -114,6 +114,7 @@ export const api = {
     getRestaurant: (id: number) => request<Restaurant>(`/restaurants/${id}`),
     createRestaurant: (input: RestaurantInput) => request<Restaurant>("/restaurants", { method: "POST", body: JSON.stringify(input) }),
 
+    listMenus: () => request<Menu[]>("/menus"),
     createMenu: (input: MenuInput) => request<Menu>("/menus", { method: "POST", body: JSON.stringify(input) }),
     listRestaurantMenus: (restaurantId: number) => request<Menu[]>(`/restaurants/${restaurantId}/menus`),
     assignMenu: (restaurantId: number, menuId: number) => request<void>(`/restaurants/${restaurantId}/menus/${menuId}`, { method: "POST" }),

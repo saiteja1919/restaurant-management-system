@@ -35,6 +35,7 @@ Menu setup, restaurant assignments, and item management are implemented with SQL
 
 | Endpoint | Behavior |
 | :--- | :--- |
+| `GET /menus` | List every menu. |
 | `POST /menus` | Create a menu with a name and optional brand. Leading and trailing whitespace is removed from both fields before saving. Returns `201` with the menu. |
 | `POST /restaurants/{restaurant_id}/menus/{menu_id}` | Assign an existing menu to a restaurant. Returns `204` for the first assignment and retries. An unknown restaurant or menu returns `404`. |
 | `GET /restaurants/{restaurant_id}/menus` | List menus assigned to the restaurant. An existing restaurant with zero assignments returns an empty list. An unknown restaurant returns `404`. |

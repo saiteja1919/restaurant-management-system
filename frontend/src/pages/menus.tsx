@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { BookOpen01, FileDownload02, InfoCircle, Plus, SearchLg } from "@untitledui/icons";
+import { BookOpen01, FileDownload02, Plus, SearchLg } from "@untitledui/icons";
 import { Link, useNavigate } from "react-router";
 import { EmptyState } from "@/components/application/empty-state/empty-state";
 import { Table, TableCard } from "@/components/application/table/table";
@@ -144,14 +144,6 @@ export const Menus = () => {
                     </Table>
                 )}
             </TableCard.Root>
-
-            <div className="mt-4 flex items-start gap-2 text-sm text-tertiary">
-                <InfoCircle className="mt-0.5 size-4 shrink-0 text-fg-quaternary" aria-hidden="true" />
-                <p>
-                    The API has no “list all menus” endpoint yet, so this catalog shows menus assigned to any restaurant plus unassigned menus created in this
-                    browser.
-                </p>
-            </div>
 
             <TemplateModal isOpen={isTemplateOpen} onOpenChange={setIsTemplateOpen} />
             <CreateMenuModal isOpen={isCreating} onOpenChange={setIsCreating} onCreated={() => void reload()} />

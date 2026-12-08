@@ -3,7 +3,6 @@ import { BookOpen01, Tag01 } from "@untitledui/icons";
 import { FormModal } from "@/components/feedback/form-modal";
 import { Input } from "@/components/base/input/input";
 import { ApiError, type Menu, api } from "@/lib/api";
-import { rememberMenu } from "@/lib/menu-catalog";
 
 interface CreateMenuModalProps {
     isOpen: boolean;
@@ -32,7 +31,6 @@ export const CreateMenuModal = ({ isOpen, onOpenChange, onCreated, restaurantNam
         setError(undefined);
         try {
             const menu = await api.createMenu({ name, brand: brand.trim() || null });
-            rememberMenu(menu);
             await onCreated(menu);
             onOpenChange(false);
         } catch (err) {

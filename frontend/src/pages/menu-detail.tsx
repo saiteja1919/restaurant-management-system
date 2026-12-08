@@ -13,7 +13,6 @@ import { MenuItemModal } from "@/components/menus/menu-item-modal";
 import { TemplateModal } from "@/components/menus/template-builder";
 import { ApiError, type MenuItem, api } from "@/lib/api";
 import { formatRupees, plural } from "@/lib/format";
-import { rememberMenu } from "@/lib/menu-catalog";
 import { downloadCsv, itemsToCsv } from "@/lib/menu-items-csv";
 import { useAsync } from "@/lib/use-async";
 import { cx } from "@/utils/cx";
@@ -56,11 +55,7 @@ const ItemCard = ({ item, onEdit }: { item: MenuItem; onEdit: () => void }) => {
 
 export const MenuDetail = () => {
     const menuId = Number(useParams().menuId);
-    const menu = useAsync(async () => {
-        const m = await api.getMenu(menuId);
-        rememberMenu({ id: m.id, name: m.name, brand: m.brand });
-        return m;
-    }, [menuId]);
+    const menu = useAsync(() => api.getMenu(menuId), [menuId]);
 
     const [query, setQuery] = useState("");
     const [category, setCategory] = useState(ALL);

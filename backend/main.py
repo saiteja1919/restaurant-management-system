@@ -89,6 +89,11 @@ def create_menu(menu: MenuInput, repository: Menus) -> Menu:
     return repository.create_menu(menu.name, menu.brand)
 
 
+@app.get("/menus")
+def list_menus(repository: Menus) -> list[Menu]:
+    return repository.list_menus()
+
+
 async def _decode_json_pairs(request: Request) -> object:
     try:
         # Keep JSON object pairs so repeated keys survive decoding.
