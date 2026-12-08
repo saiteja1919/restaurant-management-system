@@ -46,3 +46,5 @@ Menu setup, restaurant assignments, and item management are implemented with SQL
 The API uses decimal rupee strings in the `prices` map, for example `{"Half": "99.50", "Full": "175.00"}`. It returns prices with two decimal places. Each item needs at least one price. Blank and negative amounts and amounts with more than two decimal places return `422`. Zero is valid. Prices must fit in a signed 64-bit paise amount.
 
 Labels are trimmed, internal runs of whitespace become a single space, and a blank label becomes `standard`. Label comparisons ignore case. Repeated JSON price keys and labels that are equal after normalization return `422`. Unknown menus or items return `404`.
+
+The takeaway release will apply the [temporary price-change rule](orders.md#temporary-rule-for-menu-price-changes) to individual and batch item updates when a portion is on an order in progress.

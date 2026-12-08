@@ -1,10 +1,10 @@
 # product.md
 
-A restaurant management system for owners and in-restaurant managers, covering order taking, billing, expenses and monthly meal subscriptions.
+A restaurant management system for owners and restaurant staff, covering order taking, billing, expenses and monthly meal subscriptions.
 
 ## Implementation progress
 
-**Next backend milestone** — Let a manager place a dine-in order against a restaurant table or place a takeaway order. Use the restaurant's assigned menus, save the selected portion and unit price on each order line, and record a reason when an item is added or removed after placement. [Orders spec](features/orders.md)
+**Next backend milestone** — Support placing and editing takeaway orders using the restaurant's assigned menus. Each order requires a customer name and gets a pickup number. Phone, email, and comments on item changes are optional. Ask owners how menu price changes should affect orders in progress before adding support for repricing. [Orders spec](features/orders.md)
 
 **Next frontend task** — Connect menu item creation and editing to the existing API. When a user edits one portion price, send the full `prices` map with the other portions preserved. [Menus spec](features/menus.md#fastapi-endpoints)
 
@@ -13,7 +13,7 @@ A restaurant management system for owners and in-restaurant managers, covering o
 | [Restaurant setup](features/restaurants.md) | Backend and frontend implemented |
 | [Menu setup and restaurant assignment](features/menus.md) | Backend and frontend implemented |
 | [Menu items and portion prices](features/menus.md) | Backend implemented. Frontend integration pending. |
-| [Dine-in and takeaway orders](features/orders.md) | Next backend milestone |
+| [Takeaway orders](features/orders.md) | Next backend milestone. Dine-in can follow later. |
 | [Checkout and payment](features/checkout-and-payment.md) | Planned after orders. Log split payments across card, UPI, and cash. |
 | [Promo codes](features/promo-codes.md) | Planned for checkout |
 | [Meal subscriptions](features/subscriptions.md) | Planned. Monthly billing and payment. |
@@ -22,7 +22,7 @@ A restaurant management system for owners and in-restaurant managers, covering o
 ## Users
 
 - **Owner / main admin:** owns one or more restaurants at different locations and manages their menus.
-- **In-restaurant manager:** takes guest orders, handles billing and checkout, and records expenses.
+- **Restaurant staff:** take guest orders, handle billing and checkout, and record expenses.
 
 ## Order types
 

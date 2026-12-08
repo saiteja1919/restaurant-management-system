@@ -21,5 +21,5 @@ Technical decisions for the restaurant management system.
 ## Constraints so far
 
 - Menu assignments can vary by location. Restaurants can share menus, and menu items carry a category and a price for each portion.
-- Item edits after an order is placed must record a reason.
+- Takeaway item edits can include an optional comment after the order is placed.
 - Expenses are stored as label and amount pairs linked to the entering user.

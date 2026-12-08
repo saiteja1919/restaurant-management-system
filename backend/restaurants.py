@@ -68,6 +68,12 @@ class RestaurantMenuRepository:
             rows = session.scalars(select(_RestaurantRow).order_by(_RestaurantRow.id))
             return [Restaurant.model_validate(row) for row in rows]
 
+    @staticmethod
+    def lock_restaurant(session: Session, restaurant_id: int) -> bool:
+        if not SQLITE_INTEGER_MIN <= restaurant_id <= SQLITE_INTEGER_MAX:
+            return False
+        return session.get(_RestaurantRow, restaurant_id, with_for_update=True) is not None
+
     def get_restaurant(self, restaurant_id: int) -> Restaurant | None:
         if not SQLITE_INTEGER_MIN <= restaurant_id <= SQLITE_INTEGER_MAX:
             return None

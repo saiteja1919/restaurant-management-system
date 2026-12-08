@@ -21,20 +21,33 @@ from menus import (
     MenuResourceNotFound,
     MenuWithItems,
 )
+from orders import (
+    InvalidOrderItem,
+    Order,
+    OrderConflict,
+    OrderItem,
+    OrderItemAddition,
+    OrderItemRemoval,
+    OrderRepository,
+    OrderResourceNotFound,
+    TakeawayOrderInput,
+)
 from restaurants import Restaurant, RestaurantInput, RestaurantMenuRepository
 
 
 @asynccontextmanager
 async def lifespan(
     _: FastAPI,
-) -> AsyncIterator[dict[str, RestaurantMenuRepository | MenuRepository]]:
+) -> AsyncIterator[dict[str, RestaurantMenuRepository | MenuRepository | OrderRepository]]:
     engine = create_database_engine("sqlite:///restaurants.sqlite3")
     try:
         Base.metadata.create_all(engine)
         restaurants = RestaurantMenuRepository(engine)
+        menus = MenuRepository(engine, restaurants)
         yield {
             "restaurant_repository": restaurants,
-            "menu_repository": MenuRepository(engine, restaurants),
+            "menu_repository": menus,
+            "order_repository": OrderRepository(engine, menus),
         }
     finally:
         engine.dispose()
@@ -179,3 +192,59 @@ def assign_menu_to_restaurant(restaurant_id: int, menu_id: int, repository: Menu
 @app.get("/restaurants/{restaurant_id}/menus")
 def list_menus_by_restaurant(restaurant_id: int, repository: Menus) -> list[Menu]:
     return repository.list_menus_by_restaurant(restaurant_id)
+
+
+def get_order_repository(request: Request) -> OrderRepository:
+    return request.state.order_repository
+
+
+Orders = Annotated[OrderRepository, Depends(get_order_repository)]
+
+
+@app.exception_handler(OrderResourceNotFound)
+async def order_resource_not_found(_: Request, error: OrderResourceNotFound) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(error)})
+
+
+@app.exception_handler(InvalidOrderItem)
+async def invalid_order_item(_: Request, error: InvalidOrderItem) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": str(error)}
+    )
+
+
+@app.exception_handler(OrderConflict)
+async def order_conflict(_: Request, error: OrderConflict) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={"detail": str(error)})
+
+
+@app.post("/restaurants/{restaurant_id}/orders", status_code=status.HTTP_201_CREATED)
+def place_takeaway_order(restaurant_id: int, order: TakeawayOrderInput, repository: Orders) -> Order:
+    return repository.place_order(restaurant_id, order)
+
+
+@app.get("/restaurants/{restaurant_id}/orders/{pickup_number}")
+def view_order_by_pickup(restaurant_id: int, pickup_number: int, repository: Orders) -> Order:
+    return repository.get_order_by_pickup(restaurant_id, pickup_number)
+
+
+@app.get("/orders/{order_id}")
+def get_order(order_id: int, repository: Orders) -> Order:
+    return repository.get_order(order_id)
+
+
+@app.post("/orders/{order_id}/items", status_code=status.HTTP_201_CREATED)
+def add_order_item(order_id: int, item: OrderItemAddition, repository: Orders) -> OrderItem:
+    return repository.add_item(order_id, item)
+
+
+@app.post("/orders/{order_id}/items/{line_id}/remove", status_code=status.HTTP_204_NO_CONTENT)
+def remove_order_item(
+    order_id: int, line_id: int, repository: Orders, removal: OrderItemRemoval | None = None
+) -> None:
+    repository.remove_item(order_id, line_id, removal.comment if removal else None)
+
+
+@app.post("/orders/{order_id}/abandon", status_code=status.HTTP_204_NO_CONTENT)
+def abandon_order(order_id: int, repository: Orders) -> None:
+    repository.abandon_order(order_id)

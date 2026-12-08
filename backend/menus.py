@@ -16,7 +16,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 from typing_extensions import TypedDict
 
-from database import Base, SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN
+from database import Base, SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN, lock_sqlite_writer
+from orders import reject_ordered_price_changes
 from restaurants import RestaurantMenuRepository
 
 
@@ -167,6 +168,10 @@ class MenuResourceNotFound(LookupError):
     pass
 
 
+def _changed_portions(old_prices: dict[str, int], new_prices: dict[str, int]) -> set[str]:
+    return {portion for portion, price in old_prices.items() if new_prices.get(portion) != price}
+
+
 class MenuRepository:
     def __init__(self, engine: Engine, restaurants: RestaurantMenuRepository) -> None:
         self._engine = engine
@@ -240,18 +245,35 @@ class MenuRepository:
                 items=[MenuItem.model_validate(row) for row in session.scalars(query)],
             )
 
+    @staticmethod
+    def lock_order_prices(
+        session: Session, restaurant_id: int, item_ids: set[int]
+    ) -> dict[int, dict[str, int]]:
+        query = (
+            select(_MenuItemRow.id, _MenuItemRow.prices)
+            .join(_RestaurantMenuRow, _RestaurantMenuRow.menu_id == _MenuItemRow.menu_id)
+            .where(_RestaurantMenuRow.restaurant_id == restaurant_id, _MenuItemRow.id.in_(item_ids))
+            .order_by(_MenuItemRow.id)
+            .with_for_update(of=_MenuItemRow)
+        )
+        return {item_id: prices for item_id, prices in session.execute(query)}
+
     def save_menu_items(
         self, menu_id: int, entries: list[MenuItemBatchEntry]
     ) -> MenuItemBatchResult:
         """Create and replace items on one menu in a single transaction."""
         with Session(self._engine) as session, session.begin():
+            lock_sqlite_writer(session)
             self._require_menu(session, menu_id)
 
             ids = {entry.id for entry in entries if entry.id is not None}
             existing = {
                 row.id: row
                 for row in session.scalars(
-                    select(_MenuItemRow).where(_MenuItemRow.id.in_(ids))
+                    select(_MenuItemRow)
+                    .where(_MenuItemRow.id.in_(ids))
+                    .order_by(_MenuItemRow.id)
+                    .with_for_update()
                 )
             }
 
@@ -267,6 +289,13 @@ class MenuRepository:
                 seen.add(entry.id)
             if errors:
                 raise MenuItemBatchRejected(errors)
+
+            changed_portions = {
+                entry.id: _changed_portions(existing[entry.id].prices, entry.prices)
+                for entry in entries
+                if entry.id is not None
+            }
+            reject_ordered_price_changes(session, changed_portions)
 
             rows: list[_MenuItemRow] = []
             for entry in entries:
@@ -292,13 +321,18 @@ class MenuRepository:
         if not SQLITE_INTEGER_MIN <= item_id <= SQLITE_INTEGER_MAX:
             raise MenuResourceNotFound("Menu item not found")
         with Session(self._engine) as session, session.begin():
-            row = session.get(_MenuItemRow, item_id)
+            lock_sqlite_writer(session)
+            row = session.get(_MenuItemRow, item_id, with_for_update=True)
             if row is None:
                 raise MenuResourceNotFound("Menu item not found")
 
             menu_id = changes.get("menu_id")
             if menu_id is not None:
                 self._require_menu(session, menu_id)
+
+            if "prices" in changes:
+                changed_portions = _changed_portions(row.prices, changes["prices"])
+                reject_ordered_price_changes(session, {item_id: changed_portions})
 
             for field, value in changes.items():
                 setattr(row, field, value)
