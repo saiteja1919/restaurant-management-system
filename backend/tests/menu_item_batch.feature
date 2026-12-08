@@ -15,6 +15,35 @@ Feature: Batch saving of menu items
     And "Lunch" lists the items "Masala tea, Samosa" in that order
     And "Masala tea" keeps its item ID and is priced {"Small":"30.00","Large":"55.00"}
 
+  Scenario Outline: Skip new items that repeat a name and category
+    Given the "Lunch" menu exists
+    And "Lunch" already has the item "Tea" priced {"standard":"40.00"}
+    When I save a batch to "Lunch" of new items <entries>
+    Then the batch skips entries <skipped>
+    And "Lunch" has the items "<items>"
+    And "Tea" is still priced {"standard":"40.00"} on "Lunch"
+
+    Examples:
+      | entries                                   | skipped | items                |
+      | [["Tea","Specials"],["Naan","Specials"]]  | [0]     | Tea, Naan            |
+      | [["  tEA ","SPECIALS"]]                   | [0]     | Tea                  |
+      | [["Naan","Breads"],["naan","breads"]]     | [1]     | Tea, Naan            |
+      | [["Tea","Drinks"]]                        | []      | Tea, Tea             |
+
+  Scenario: Compare new items with the names after replacements
+    Given the "Lunch" menu exists
+    And "Lunch" already has the item "Tea" priced {"standard":"40.00"}
+    When I save a batch to "Lunch" that renames "Tea" to "Masala tea" priced {"standard":"45.00"} and adds "Tea"
+    Then the batch reports 1 created and 1 updated
+    And "Lunch" lists the items "Masala tea, Tea" in that order
+
+  Scenario: The same item can be added to another menu
+    Given the "Lunch" menu exists
+    And the "Dinner" menu exists
+    And "Lunch" already has the item "Tea" priced {"standard":"40.00"}
+    When I save a batch of new items "Tea" to "Dinner"
+    Then the batch reports 1 created and 0 updated
+
   Scenario Outline: Save nothing when any entry is invalid
     Given the "Lunch" menu exists
     And "Lunch" already has the item "Tea" priced {"standard":"40.00"}

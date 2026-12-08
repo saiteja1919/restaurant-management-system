@@ -154,7 +154,11 @@ def add_menu_item(menu_id: int, item: MenuItemInput, repository: Menus) -> MenuI
     dependencies=[Depends(reject_repeated_portion_labels_in_batch)],
 )
 def save_menu_items(menu_id: int, batch: MenuItemBatch, repository: Menus) -> MenuItemBatchResult:
-    """Add and update many items on a menu at once. Either every entry is saved or none are."""
+    """Add and update many items on a menu at once.
+
+    New entries that repeat an item's name and category are skipped. If any entry is invalid,
+    nothing is saved.
+    """
     return repository.save_menu_items(menu_id, batch.items)
 
 

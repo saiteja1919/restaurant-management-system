@@ -123,6 +123,10 @@ class MenuItemBatch(BaseModel):
 class MenuItemBatchResult(BaseModel):
     created: int
     updated: int
+    skipped: list[int] = Field(
+        description="Indexes of new entries not added because the menu already has an item "
+        "with the same name and category"
+    )
     items: list[MenuItem]
 
 
@@ -132,6 +136,11 @@ class MenuItemBatchRejected(ValueError):
     def __init__(self, errors: list[tuple[int, str]]) -> None:
         super().__init__("; ".join(message for _, message in errors))
         self.errors = errors
+
+
+def _duplicate_key(name: str, category: str) -> tuple[str, str]:
+    """Items with the same name and category are duplicates, ignoring case and extra spaces."""
+    return " ".join(name.split()).casefold(), " ".join(category.split()).casefold()
 
 
 class _MenuRow(Base):
@@ -243,7 +252,7 @@ class MenuRepository:
     def save_menu_items(
         self, menu_id: int, entries: list[MenuItemBatchEntry]
     ) -> MenuItemBatchResult:
-        """Create and replace items on one menu in a single transaction."""
+        """Create and replace items on one menu in a single transaction, skipping duplicates."""
         with Session(self._engine) as session, session.begin():
             self._require_menu(session, menu_id)
 
@@ -268,23 +277,42 @@ class MenuRepository:
             if errors:
                 raise MenuItemBatchRejected(errors)
 
-            rows: list[_MenuItemRow] = []
+            # Replace first, so new entries are compared with the names the menu ends up with.
             for entry in entries:
-                fields = entry.model_dump(exclude={"id"})
-                if entry.id is None:
-                    row = _MenuItemRow(menu_id=menu_id, **fields)
-                    session.add(row)
-                else:
-                    row = existing[entry.id]
-                    for field, value in fields.items():
-                        setattr(row, field, value)
+                if entry.id is not None:
+                    for field, value in entry.model_dump(exclude={"id"}).items():
+                        setattr(existing[entry.id], field, value)
+            session.flush()
+
+            taken = {
+                _duplicate_key(name, category)
+                for name, category in session.execute(
+                    select(_MenuItemRow.name, _MenuItemRow.category).where(
+                        _MenuItemRow.menu_id == menu_id
+                    )
+                )
+            }
+            rows: list[_MenuItemRow] = []
+            skipped: list[int] = []
+            for index, entry in enumerate(entries):
+                if entry.id is not None:
+                    rows.append(existing[entry.id])
+                    continue
+                key = _duplicate_key(entry.name, entry.category)
+                if key in taken:
+                    skipped.append(index)
+                    continue
+                taken.add(key)
+                row = _MenuItemRow(menu_id=menu_id, **entry.model_dump(exclude={"id"}))
+                session.add(row)
                 rows.append(row)
             session.flush()
 
             updated = len(ids)
             return MenuItemBatchResult(
-                created=len(entries) - updated,
+                created=len(rows) - updated,
                 updated=updated,
+                skipped=skipped,
                 items=[MenuItem.model_validate(row) for row in rows],
             )
 

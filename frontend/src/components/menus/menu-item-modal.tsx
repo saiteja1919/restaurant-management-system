@@ -141,7 +141,7 @@ export const MenuItemModal = ({ isOpen, onOpenChange, menuId, item, categories, 
 
             {/* Portion prices */}
             <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                     <Label isRequired>Portion prices</Label>
                     <div className="flex gap-1.5">
                         <Button type="button" size="xs" color="tertiary" onClick={() => usePreset(["standard"])}>
@@ -149,6 +149,9 @@ export const MenuItemModal = ({ isOpen, onOpenChange, menuId, item, categories, 
                         </Button>
                         <Button type="button" size="xs" color="tertiary" onClick={() => usePreset(["Half", "Full"])}>
                             Half / Full
+                        </Button>
+                        <Button type="button" size="xs" color="tertiary" onClick={() => usePreset(["30 ml", "60 ml", "90 ml"])}>
+                            30 / 60 / 90 ml
                         </Button>
                     </div>
                 </div>
@@ -159,7 +162,7 @@ export const MenuItemModal = ({ isOpen, onOpenChange, menuId, item, categories, 
                             <Input
                                 size="sm"
                                 aria-label={`Portion ${index + 1} label`}
-                                placeholder="Portion (e.g. Half)"
+                                placeholder="e.g. Half, 330 ml"
                                 value={p.label}
                                 onChange={(label) => updatePortion(p.key, { label })}
                                 className="flex-1"
