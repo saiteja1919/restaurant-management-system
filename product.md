@@ -27,7 +27,9 @@ The takeaway backend temporarily blocks menu price changes for portions used by 
 ## Users
 
 - **Owner / main admin:** owns one or more restaurants at different locations and manages their menus.
-- **Restaurant staff:** take guest orders, handle billing and checkout, and record expenses.
+- **Captain:** works at the restaurants allocated to them.
+
+Managers use the same admin role as the owner. See [users and access](features/users.md).
 
 ## Order types
 
@@ -43,4 +45,4 @@ The takeaway backend temporarily blocks menu price changes for portions used by 
 
 ## Feature files
 
-Feature specs are in the `features/` directory. They cover [restaurants](features/restaurants.md), [menus](features/menus.md), orders, checkout and payment, promo codes, subscriptions, and expenses.
+Feature specs are in the `features/` directory. They cover [restaurants](features/restaurants.md), [menus](features/menus.md), [users and access](features/users.md), orders, checkout and payment, promo codes, subscriptions, and expenses.

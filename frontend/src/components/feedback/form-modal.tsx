@@ -46,7 +46,7 @@ export const FormModal = ({
         <ModalOverlay isOpen={isOpen} onOpenChange={onOpenChange} isDismissable={!isSubmitting}>
             <Modal className={width === "lg" ? "sm:max-w-xl" : "sm:max-w-md"}>
                 <Dialog>
-                    <Form onSubmit={handleSubmit} className="flex w-full flex-col">
+                    <Form validationBehavior="aria" onSubmit={handleSubmit} className="flex w-full flex-col">
                         <div className="relative flex flex-col gap-4 px-4 pt-5 sm:px-6 sm:pt-6">
                             <FeaturedIcon icon={icon} color="brand" theme="light" size="lg" />
                             <div className="flex flex-col gap-0.5">
