@@ -11,7 +11,7 @@
 
 ## Order lifecycle
 
-Placing a takeaway order saves it and its items in the database with status `in_progress`. Later edits update that saved order. Captains must give a nonblank reason to mark an order `abandoned` before checkout. The abandoned order keeps that reason, its items, order ID, and pickup token for reference. Finalizing the bill changes the order status to `checked_out`. Only in-progress orders can be edited or block a menu price change. See [checkout and payment](checkout-and-payment.md) for bill finalization.
+Placing a takeaway order saves it and its items in the database with status `in_progress`. Captains can edit customer details and items while the order is in progress. Captains must give a nonblank reason to mark an order `abandoned` before checkout and can revise the reason afterward. The abandoned order keeps its items, order ID, and pickup token for reference. Finalizing the bill changes the order status to `checked_out`. Only in-progress orders can block a menu price change. See [checkout and payment](checkout-and-payment.md) for bill finalization.
 
 ## Data model
 
@@ -38,10 +38,10 @@ The order ID is unique across the database. Each restaurant location issues its 
 | `POST /orders/{order_id}/items` | Add a line to an in-progress order. Accepts an optional `comment`. Returns `201` with the new line. |
 | `PATCH /orders/{order_id}/items/{line_id}` | Set the saved line's `quantity` to a positive integer. Returns `200` with the updated line and its saved unit price. |
 | `POST /orders/{order_id}/items/{line_id}/remove` | Remove a line from an in-progress order. Accepts an optional body with `comment`. Returns `204`. |
-| `POST /orders/{order_id}/abandon` | Mark the order abandoned with a required `reason`. Returns `204`, including on retries. Order lookups return the saved `abandonment_reason`. |
+| `POST /orders/{order_id}/abandon` | Mark an in-progress order abandoned or replace the reason on an already-abandoned order. Requires a nonblank `reason` and returns `204`. Order lookups return the latest saved `abandonment_reason`. |
 | `POST /orders/{order_id}/checkout` | Finalize the bill and return it with `200`. Requires `order_total` as a decimal rupee string. A retry with the same total returns the saved bill. |
 
-Order line responses show `unit_price` as a decimal rupee string with two decimal places. Unknown restaurants, orders, or order lines return `404`. An unavailable menu item or portion returns `422`. Attempts to edit an abandoned or checked-out order return `409`. An abandonment retry keeps the original reason.
+Order line responses show `unit_price` as a decimal rupee string with two decimal places. Unknown restaurants, orders, or order lines return `404`. An unavailable menu item or portion returns `422`. Customer-detail and item edits on an abandoned or checked-out order return `409`. Abandoning a checked-out order returns `409`.
 
 ## Temporary rule for menu price changes
 

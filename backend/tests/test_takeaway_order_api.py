@@ -1,9 +1,13 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from sqlite3 import IntegrityError, connect
+from threading import Barrier
 
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
+
+from orders import OrderCheckoutInput
 
 
 scenarios("takeaway_orders.feature")
@@ -334,6 +338,7 @@ def verify_catalog_price(client, sandwich, price):
 
 
 @when(parsers.parse('captains mark that order as abandoned with reason "{reason}"'))
+@when(parsers.parse('captains edit the abandonment reason to "{reason}"'))
 def abandon_order(client, order, reason):
     response = client.post(f"/orders/{order['id']}/abandon", json={"reason": reason})
     assert response.status_code == 204, response.text
@@ -383,6 +388,22 @@ def verify_half_quantity(client, order, quantity):
     assert saved["items"] == [{**original_item, "quantity": quantity}]
 
 
+@when(
+    "captains try to change the first order using an item from the second order",
+    target_fixture="item_update",
+)
+def try_update_item_from_another_order(client, order, second_central_order):
+    line_id = second_central_order["items"][0]["id"]
+    return client.patch(f"/orders/{order['id']}/items/{line_id}", json={"quantity": 1})
+
+
+@then("the item update is rejected and both orders keep their original items")
+def verify_item_update_stayed_with_its_order(client, order, second_central_order, item_update):
+    assert item_update.status_code == 404, item_update.text
+    for saved_order in (order, second_central_order):
+        assert get_order(client, saved_order["id"])["items"] == saved_order["items"]
+
+
 @when(parsers.parse('captains check out the order with total "{total}"'), target_fixture="checkout")
 def check_out(client, order, total):
     return client.post(f"/orders/{order['id']}/checkout", json={"order_total": total})
@@ -393,12 +414,39 @@ def check_out_without_total(client, order):
     return client.post(f"/orders/{order['id']}/checkout")
 
 
+@when(
+    parsers.parse('two checkout requests submit total "{total}" for the same order together'),
+    target_fixture="concurrent_checkouts",
+)
+def check_out_concurrently(client, order, total):
+    start = Barrier(2, timeout=10)
+
+    def submit_checkout():
+        start.wait()
+        return check_out(client, order, total)
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        first = workers.submit(submit_checkout)
+        second = workers.submit(submit_checkout)
+        return first.result(), second.result()
+
+
 @then(parsers.parse("the bill totals ₹{total}"))
 def verify_bill_total(checkout, order, total):
     assert checkout.status_code == 200, checkout.text
     bill = checkout.json()
     assert bill["order_id"] == order["id"]
     assert bill["total"] == total
+
+
+@then(parsers.parse("both requests return the same saved bill for ₹{total}"))
+def verify_concurrent_checkout_bill(order, concurrent_checkouts, saved_database, total):
+    first, second = concurrent_checkouts
+    for checkout in (first, second):
+        verify_bill_total(checkout, order, total)
+    assert first.json() == second.json()
+    bills = saved_database.execute("SELECT total FROM order_bills WHERE order_id = ?", (order["id"],))
+    assert bills.fetchall() == [(total,)]
 
 
 @then(parsers.parse("the bill contains only one Full paneer sandwich and totals ₹{total}"))
@@ -454,6 +502,15 @@ def verify_checkout_conflict(checkout):
 @then("the checkout request is rejected as invalid")
 def verify_invalid_checkout(checkout):
     assert checkout.status_code == 422, checkout.text
+
+
+@pytest.mark.takeaway_checkout
+@pytest.mark.parametrize(
+    ("submitted", "normalized"),
+    [("199", "199.00"), ("0199.0", "199.00"), ("0.05", "0.05"), ("000.0", "0.00")],
+)
+def test_checkout_normalizes_equivalent_amounts(submitted, normalized):
+    assert OrderCheckoutInput(order_total=submitted).order_total == normalized
 
 
 @pytest.mark.takeaway_checkout

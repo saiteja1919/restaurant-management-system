@@ -396,9 +396,7 @@ class OrderRepository:
     def abandon_order(self, order_id: int, reason: str) -> None:
         with Session(self._engine) as session, session.begin():
             order = self._lock_order(session, order_id)
-            if order.status == OrderStatus.ABANDONED:
-                return
-            if order.status != OrderStatus.IN_PROGRESS:
+            if order.status not in (OrderStatus.IN_PROGRESS, OrderStatus.ABANDONED):
                 raise OrderConflict("Order is no longer in progress")
             order.status = OrderStatus.ABANDONED
             order.abandonment_reason = reason

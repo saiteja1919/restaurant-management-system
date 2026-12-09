@@ -129,11 +129,16 @@ Feature: Place and edit takeaway orders
     Then the second Central order has a higher pickup number than the first
 
   @takeaway_abandonment_reason
-  Scenario: Save the abandonment reason and show it at pickup lookup
+  Scenario: Update the reason on an already abandoned takeaway order
     Given Central has an in-progress takeaway order for two Half paneer sandwiches
     When captains mark that order as abandoned with reason "Customer left before checkout"
     And captains view the saved order at Central by its pickup number
     Then the viewed order is abandoned and shows the reason "Customer left before checkout"
+    When captains edit the abandonment reason to "Customer changed plans"
+    And captains view the saved order at Central by its pickup number
+    Then the viewed order is abandoned and shows the reason "Customer changed plans"
+    And the saved order is abandoned and keeps its original pickup number
+    And the order contains two Half paneer sandwiches at ₹99.50 each
 
   @takeaway_abandonment_reason
   Scenario Outline: Require a reason to abandon a takeaway order
@@ -160,6 +165,13 @@ Feature: Place and edit takeaway orders
       | 1        |
       | 3        |
 
+  @takeaway_quantity
+  Scenario: Reject a quantity change that uses an item from another order
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When captains place another takeaway order at Central for customer "Ravi Shah"
+    And captains try to change the first order using an item from the second order
+    Then the item update is rejected and both orders keep their original items
+
   @takeaway_checkout
   Scenario: Finalize a bill from the remaining takeaway order lines
     Given Central has an in-progress takeaway order for two Half paneer sandwiches
@@ -178,6 +190,13 @@ Feature: Place and edit takeaway orders
     Then the bill totals ₹199.00
     When captains change the Lunch price of a Half paneer sandwich to ₹110.00
     Then retrying checkout with total "199.00" returns the original bill
+
+  @takeaway_checkout
+  Scenario: Save one bill when two checkout requests arrive together
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When two checkout requests submit total "199.00" for the same order together
+    Then both requests return the same saved bill for ₹199.00
+    And the order's stored status is checked out
 
   @takeaway_checkout
   Scenario: Reject checkout for an abandoned takeaway order
