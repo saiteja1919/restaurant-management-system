@@ -6,13 +6,12 @@
 - The first release covers takeaway orders. A takeaway order belongs to a restaurant and is placed without a table. Dine-in and [subscriptions](subscriptions.md) are separate workflows.
 - Customers can order items from the restaurant's assigned menus. Each [menu item](menus.md) is priced by the selected portion.
 - A takeaway order requires a customer name. A name containing only whitespace is blank. Phone number and email are independently optional.
-- Staff can correct the customer name, phone number, or email on an in-progress order. Each update changes only the supplied fields. Staff can clear the phone number or email.
-- Staff can add items, change an existing item's quantity directly, or remove items after placing a takeaway order. Adding an item requires no comment. Removal comments are optional.
+- Captains can place and manage orders at restaurants allocated to them, including correcting customer details, adding items, changing quantities, and removing items. Captains can clear the phone number or email. Adding an item requires no comment; removal comments are optional.
 - Taxes and service charge are yet to be confirmed.
 
 ## Order lifecycle
 
-Placing a takeaway order saves it and its items in the database with status `in_progress`. Later edits update that saved order. Staff must give a nonblank reason to mark an order `abandoned` before checkout. The abandoned order keeps that reason, its items, order ID, and pickup token for reference. Finalizing the bill changes the order status to `checked_out`. Only in-progress orders can be edited or block a menu price change. See [checkout and payment](checkout-and-payment.md) for bill finalization.
+Placing a takeaway order saves it and its items in the database with status `in_progress`. Later edits update that saved order. Captains must give a nonblank reason to mark an order `abandoned` before checkout. The abandoned order keeps that reason, its items, order ID, and pickup token for reference. Finalizing the bill changes the order status to `checked_out`. Only in-progress orders can be edited or block a menu price change. See [checkout and payment](checkout-and-payment.md) for bill finalization.
 
 ## Data model
 
@@ -26,7 +25,7 @@ The existing restaurant IDs identify the locations. New order tables are created
 
 ## Order numbers
 
-The order ID is unique across the database. Each restaurant location issues its own pickup tokens starting at `1`, keyed by its restaurant ID. Staff view an order at their location using its pickup number. Each token is higher than the previous token issued at that location. Gaps are allowed. Once issued, a token stays with its order, including orders that are abandoned.
+The order ID is unique across the database. Each restaurant location issues its own pickup tokens starting at `1`, keyed by its restaurant ID. Captains view orders at their allocated locations using pickup numbers. Each token is higher than the previous token issued at that location. Gaps are allowed. Once issued, a token stays with its order, including orders that are abandoned.
 
 ## FastAPI endpoints
 
@@ -54,6 +53,6 @@ Until owners decide how price changes should affect orders in progress, reject a
 
 ## Open questions
 
-- Ask owners what should happen when a portion price changes while an order using that portion is in progress. If an order was placed at ₹99.50 and the owner wants to change the menu price to ₹110.00 before payment, should the order keep ₹99.50, move to ₹110.00 with staff confirmation, or should the price change wait until the order is complete?
+- Ask owners what should happen when a portion price changes while an order using that portion is in progress. If an order was placed at ₹99.50 and the owner wants to change the menu price to ₹110.00 before payment, should the order keep ₹99.50, move to ₹110.00 with captain confirmation, or should the price change wait until the order is complete?
 - Do orders need to reach the kitchen, with a status such as preparing or served?
 - Should tables show as free or occupied, and can bills be split or tables merged?

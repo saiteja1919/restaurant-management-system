@@ -83,7 +83,7 @@ def place_in_progress_order(client, restaurant_menu, sandwich):
 
 
 @when(
-    parsers.parse('staff place a takeaway order at Central for two Half paneer sandwiches for customer "{name}"'),
+    parsers.parse('captains place a takeaway order at Central for two Half paneer sandwiches for customer "{name}"'),
     target_fixture="order",
 )
 def place_takeaway_order(client, restaurant_menu, sandwich, name):
@@ -91,7 +91,7 @@ def place_takeaway_order(client, restaurant_menu, sandwich, name):
 
 
 @when(
-    parsers.parse('staff place a takeaway order for "{name}" with customer {detail} "{value}"'),
+    parsers.parse('captains place a takeaway order for "{name}" with customer {detail} "{value}"'),
     target_fixture="order",
 )
 def place_with_contact_detail(client, restaurant_menu, sandwich, name, detail, value):
@@ -101,7 +101,7 @@ def place_with_contact_detail(client, restaurant_menu, sandwich, name, detail, v
 
 
 @when(
-    parsers.parse('staff place the first takeaway order at Riverside for customer "{name}"'),
+    parsers.parse('captains place the first takeaway order at Riverside for customer "{name}"'),
     target_fixture="riverside_order",
 )
 def place_riverside_order(client, riverside_id, sandwich, name):
@@ -109,7 +109,7 @@ def place_riverside_order(client, riverside_id, sandwich, name):
 
 
 @when(
-    parsers.parse('staff place another takeaway order at Central for customer "{name}"'),
+    parsers.parse('captains place another takeaway order at Central for customer "{name}"'),
     target_fixture="second_central_order",
 )
 def place_another_central_order(client, restaurant_menu, sandwich, name):
@@ -153,7 +153,7 @@ def get_order(client, order_id):
     return response.json()
 
 
-@when("staff view the saved order at Central by its pickup number", target_fixture="viewed_order")
+@when("captains view the saved order at Central by its pickup number", target_fixture="viewed_order")
 def view_order(client, restaurant_menu, order):
     response = lookup_pickup(client, restaurant_menu[0], order["pickup_number"])
     assert response.status_code == 200, response.text
@@ -208,7 +208,7 @@ def place_order_with_contacts(client, restaurant_menu, sandwich):
     )
 
 
-@when("staff submit this customer update", target_fixture="customer_update")
+@when("captains submit this customer update", target_fixture="customer_update")
 def update_customer_details(client, order, docstring):
     return client.patch(f"/orders/{order['id']}", json=json.loads(docstring))
 
@@ -238,7 +238,7 @@ def verify_customer_update_rejected(customer_update, status_code):
 
 
 @when(
-    parsers.parse("staff try to place a takeaway order at Central with {invalid_input}"),
+    parsers.parse("captains try to place a takeaway order at Central with {invalid_input}"),
     target_fixture="rejected_order",
 )
 def submit_invalid_order(client, restaurant_menu, sandwich, invalid_input):
@@ -271,15 +271,15 @@ def verify_rejected_order(rejected_order):
     assert rejected_order.status_code == 422, rejected_order.text
 
 
-@when("staff add one Full paneer sandwich without a comment")
-@when("staff add a Full paneer sandwich with quantity 1")
+@when("captains add one Full paneer sandwich without a comment")
+@when("captains add a Full paneer sandwich with quantity 1")
 def add_line(client, order, sandwich):
     response = client.post(f"/orders/{order['id']}/items", json=order_line(sandwich["id"], "Full", 1))
     assert response.status_code == 201, response.text
 
 
-@when("staff remove the Half paneer sandwich line without a comment")
-@when("staff remove the entire Half paneer sandwich entry")
+@when("captains remove the Half paneer sandwich line without a comment")
+@when("captains remove the entire Half paneer sandwich entry")
 def remove_line(client, order):
     line_id = order["items"][0]["id"]
     response = client.post(f"/orders/{order['id']}/items/{line_id}/remove")
@@ -306,7 +306,7 @@ def update_half_price(client, sandwich, price, method):
 
 
 @when(
-    parsers.parse("staff try to change the Lunch price of a Half paneer sandwich to ₹{price} through {method}"),
+    parsers.parse("captains try to change the Lunch price of a Half paneer sandwich to ₹{price} through {method}"),
     target_fixture="price_update",
 )
 def attempt_price_update(client, sandwich, price, method):
@@ -318,7 +318,7 @@ def verify_price_conflict(price_update):
     assert price_update.status_code == 409, price_update.text
 
 
-@when(parsers.parse("staff change the Lunch price of a Half paneer sandwich to ₹{price}"))
+@when(parsers.parse("captains change the Lunch price of a Half paneer sandwich to ₹{price}"))
 def change_half_price(client, sandwich, price):
     response = update_half_price(client, sandwich, price, "an individual update")
     assert response.status_code == 200, response.text
@@ -333,7 +333,7 @@ def verify_catalog_price(client, sandwich, price):
     assert item["prices"] == {**sandwich["prices"], "Half": price}
 
 
-@when(parsers.parse('staff mark that order as abandoned with reason "{reason}"'))
+@when(parsers.parse('captains mark that order as abandoned with reason "{reason}"'))
 def abandon_order(client, order, reason):
     response = client.post(f"/orders/{order['id']}/abandon", json={"reason": reason})
     assert response.status_code == 204, response.text
@@ -352,7 +352,7 @@ def verify_abandonment_reason(viewed_order, reason):
     assert viewed_order.get("abandonment_reason") == reason
 
 
-@when(parsers.parse("staff try to abandon the order with {reason_input}"), target_fixture="abandonment")
+@when(parsers.parse("captains try to abandon the order with {reason_input}"), target_fixture="abandonment")
 def attempt_abandonment(client, order, reason_input):
     payloads = {
         "no request body": None,
@@ -367,7 +367,7 @@ def verify_abandonment_rejected(abandonment):
     assert abandonment.status_code == 422, abandonment.text
 
 
-@when(parsers.parse("staff change the Half paneer sandwich quantity to {quantity:d}"))
+@when(parsers.parse("captains change the Half paneer sandwich quantity to {quantity:d}"))
 def change_half_quantity(client, order, quantity):
     response = client.patch(
         f"/orders/{order['id']}/items/{order['items'][0]['id']}", json={"quantity": quantity}
@@ -383,12 +383,12 @@ def verify_half_quantity(client, order, quantity):
     assert saved["items"] == [{**original_item, "quantity": quantity}]
 
 
-@when(parsers.parse('staff check out the order with total "{total}"'), target_fixture="checkout")
+@when(parsers.parse('captains check out the order with total "{total}"'), target_fixture="checkout")
 def check_out(client, order, total):
     return client.post(f"/orders/{order['id']}/checkout", json={"order_total": total})
 
 
-@when("staff check out without an order total", target_fixture="checkout")
+@when("captains check out without an order total", target_fixture="checkout")
 def check_out_without_total(client, order):
     return client.post(f"/orders/{order['id']}/checkout")
 
@@ -427,7 +427,7 @@ def verify_stored_checkout_status(saved_database, order):
     assert status == ("checked_out",)
 
 
-@then("staff cannot change or abandon the checked-out order")
+@then("captains cannot change or abandon the checked-out order")
 def verify_checked_out_order_is_closed(client, order, sandwich, checkout):
     path = f"/orders/{order['id']}"
     line_id = checkout.json()["items"][0]["id"]

@@ -3,8 +3,8 @@
 ## Requirements
 
 - A promo code can be applied at checkout to give a discount.
-- Promo codes can come from the user or from the manager.
-- Every promo code is validated against the internal database.
+- Promo codes are stored in the internal database and are not tied to a particular role.
+- Anyone can apply a promo code at checkout; it is validated against the internal database.
 
 ## Open questions
 
