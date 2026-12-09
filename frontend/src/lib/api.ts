@@ -46,6 +46,33 @@ export interface MenuItemBatchResult {
     items: MenuItem[];
 }
 
+export type Role = "admin" | "captain";
+
+export interface User {
+    id: number;
+    name: string;
+    username: string;
+    role: Role;
+    is_active: boolean;
+    restaurant_ids: number[];
+}
+
+export interface UserInput {
+    name: string;
+    username: string;
+    password: string;
+    role: Role;
+    restaurant_ids: number[];
+}
+
+export type UserUpdate = Partial<Omit<UserInput, "username"> & { is_active: boolean }>;
+
+export interface LoginResult {
+    access_token: string;
+    expires_in: number;
+    user: User;
+}
+
 /** Server-side limit on entries per batch request. */
 export const MAX_BATCH_ITEMS = 1000;
 
@@ -71,14 +98,24 @@ export class ApiError extends Error {
     }
 }
 
+const TOKEN_KEY = "rms.token";
+
+export const session = {
+    getToken: () => localStorage.getItem(TOKEN_KEY),
+    setToken: (token: string) => localStorage.setItem(TOKEN_KEY, token),
+    clear: () => localStorage.removeItem(TOKEN_KEY),
+    onExpired: () => {},
+};
+
 const cleanMessage = (msg: string) => msg.replace(/^Value error, /, "");
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    const token = session.getToken();
     let response: Response;
     try {
         response = await fetch(`${BASE_URL}${path}`, {
             ...init,
-            headers: { "Content-Type": "application/json", ...init?.headers },
+            headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }), ...init?.headers },
         });
     } catch {
         throw new ApiError(0, "Can't reach the API. Is the backend running on port 8000?");
@@ -87,6 +124,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (response.status === 204) return undefined as T;
 
     const body = await response.json().catch(() => null);
+
+    if (response.status === 401 && token && token === session.getToken()) {
+        session.clear();
+        session.onExpired();
+    }
 
     if (!response.ok) {
         const detail = body?.detail;
@@ -108,10 +150,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+    login: (username: string, password: string) =>
+        request<LoginResult>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+    getMe: () => request<User>("/auth/me"),
+    listUsers: () => request<User[]>("/users"),
+    createUser: (input: UserInput) => request<User>("/users", { method: "POST", body: JSON.stringify(input) }),
+    updateUser: (id: number, changes: UserUpdate) => request<User>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
+
     listRestaurants: () => request<Restaurant[]>("/restaurants"),
     getRestaurant: (id: number) => request<Restaurant>(`/restaurants/${id}`),
     createRestaurant: (input: RestaurantInput) => request<Restaurant>("/restaurants", { method: "POST", body: JSON.stringify(input) }),
 
+    listMenus: () => request<Menu[]>("/menus"),
     createMenu: (input: MenuInput) => request<Menu>("/menus", { method: "POST", body: JSON.stringify(input) }),
     listRestaurantMenus: (restaurantId: number) => request<Menu[]>(`/restaurants/${restaurantId}/menus`),
     assignMenu: (restaurantId: number, menuId: number) => request<void>(`/restaurants/${restaurantId}/menus/${menuId}`, { method: "POST" }),

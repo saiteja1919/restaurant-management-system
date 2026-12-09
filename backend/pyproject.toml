@@ -1,5 +1,5 @@
 [dependency-groups]
-app = ["fastapi>=0.165", "pydantic>=2", "sqlalchemy>=2", "uvicorn"]
+app = ["fastapi>=0.165", "pydantic>=2", "pyjwt>=2.10", "sqlalchemy>=2", "uvicorn"]
 test = [{ include-group = "app" }, "httpx2", "pytest", "pytest-bdd"]
 
 [tool.pytest.ini_options]
@@ -8,6 +8,7 @@ markers = [
     "restaurant_setup: Restaurant registration and lookup scenarios",
     "menu_assignment: Menu creation and restaurant assignment scenarios",
     "menu_items: Menu item creation, editing, and assignment scenarios",
+    "access: Sign-in, roles and restaurant allocation",
     "menu_item_batch: Batch creation and replacement of menu items",
     "takeaway_orders: Takeaway order placement and item changes",
 ]
