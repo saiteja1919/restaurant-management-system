@@ -24,9 +24,14 @@ from menus import (
 from orders import (
     InvalidOrderItem,
     Order,
+    OrderAbandonment,
+    OrderBill,
+    OrderCheckoutInput,
     OrderConflict,
+    OrderCustomerUpdate,
     OrderItem,
     OrderItemAddition,
+    OrderItemQuantityUpdate,
     OrderItemRemoval,
     OrderRepository,
     OrderResourceNotFound,
@@ -233,9 +238,21 @@ def get_order(order_id: int, repository: Orders) -> Order:
     return repository.get_order(order_id)
 
 
+@app.patch("/orders/{order_id}", status_code=status.HTTP_204_NO_CONTENT)
+def update_order_customer(order_id: int, changes: OrderCustomerUpdate, repository: Orders) -> None:
+    repository.update_customer(order_id, changes)
+
+
 @app.post("/orders/{order_id}/items", status_code=status.HTTP_201_CREATED)
 def add_order_item(order_id: int, item: OrderItemAddition, repository: Orders) -> OrderItem:
     return repository.add_item(order_id, item)
+
+
+@app.patch("/orders/{order_id}/items/{line_id}")
+def update_order_item_quantity(
+    order_id: int, line_id: int, changes: OrderItemQuantityUpdate, repository: Orders
+) -> OrderItem:
+    return repository.update_quantity(order_id, line_id, changes.quantity)
 
 
 @app.post("/orders/{order_id}/items/{line_id}/remove", status_code=status.HTTP_204_NO_CONTENT)
@@ -246,5 +263,10 @@ def remove_order_item(
 
 
 @app.post("/orders/{order_id}/abandon", status_code=status.HTTP_204_NO_CONTENT)
-def abandon_order(order_id: int, repository: Orders) -> None:
-    repository.abandon_order(order_id)
+def abandon_order(order_id: int, abandonment: OrderAbandonment, repository: Orders) -> None:
+    repository.abandon_order(order_id, abandonment.reason)
+
+
+@app.post("/orders/{order_id}/checkout")
+def checkout_order(order_id: int, checkout: OrderCheckoutInput, repository: Orders) -> OrderBill:
+    return repository.checkout_order(order_id, checkout.order_total)

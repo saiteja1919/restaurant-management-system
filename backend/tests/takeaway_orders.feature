@@ -22,6 +22,55 @@ Feature: Place and edit takeaway orders
       | phone  | +919876543210      |
       | email  | anjali@example.com |
 
+  @takeaway_customer_details
+  Scenario: Correct customer details on a saved takeaway order
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When staff submit this customer update
+      """
+      {"customer_name": "Anjali Shah", "customer_phone": "+919876543210", "customer_email": "anjali@example.com"}
+      """
+    Then the customer update succeeds with no response body
+    And the saved order keeps its original pickup number and items
+    And the saved customer is "Anjali Shah" with phone "+919876543210" and email "anjali@example.com"
+
+  @takeaway_customer_details
+  Scenario: Clear the saved email and retain the other customer details
+    Given Central has an in-progress takeaway order for a customer with a phone and email
+    When staff submit this customer update
+      """
+      {"customer_email": null}
+      """
+    Then the customer update succeeds with no response body
+    And the saved order has name "Anjali Rao" and customer phone "+919876543210" with the other contact detail empty
+
+  @takeaway_customer_details
+  Scenario Outline: Reject an update that would clear the customer's name
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When staff submit this customer update
+      """
+      {"customer_name": <name>, "customer_email": "anjali@example.com"}
+      """
+    Then the customer update is rejected with status 422
+    When staff view the saved order at Central by its pickup number
+    Then the order has customer name "Anjali Rao" and no phone number or email
+
+    Examples:
+      | name  |
+      | null  |
+      | "   " |
+
+  @takeaway_customer_details
+  Scenario: Reject a customer detail update on an abandoned order
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When staff mark that order as abandoned with reason "Customer left before checkout"
+    And staff submit this customer update
+      """
+      {"customer_name": "Anjali Shah"}
+      """
+    Then the customer update is rejected with status 409
+    When staff view the saved order at Central by its pickup number
+    Then the order has customer name "Anjali Rao" and no phone number or email
+
   Scenario: Assign pickup numbers independently for each restaurant location
     Given Central has an in-progress takeaway order for two Half paneer sandwiches
     And the Riverside location of Paneer House also uses the Lunch menu
@@ -71,10 +120,101 @@ Feature: Place and edit takeaway orders
 
   Scenario: Abandon an order when the customer leaves before checkout
     Given Central has an in-progress takeaway order for two Half paneer sandwiches
-    When staff mark that order as abandoned
+    When staff mark that order as abandoned with reason "Customer left before checkout"
     And staff change the Lunch price of a Half paneer sandwich to ₹110.00
     Then the saved order is abandoned and keeps its original pickup number
     And the order contains two Half paneer sandwiches at ₹99.50 each
     And Lunch immediately lists the Half paneer sandwich at ₹110.00
     When staff place another takeaway order at Central for customer "Anjali Rao"
     Then the second Central order has a higher pickup number than the first
+
+  @takeaway_abandonment_reason
+  Scenario: Save the abandonment reason and show it at pickup lookup
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When staff mark that order as abandoned with reason "Customer left before checkout"
+    And staff view the saved order at Central by its pickup number
+    Then the viewed order is abandoned and shows the reason "Customer left before checkout"
+
+  @takeaway_abandonment_reason
+  Scenario Outline: Require a reason to abandon a takeaway order
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When staff try to abandon the order with <reason input>
+    Then the abandonment request is rejected as invalid
+    When staff view the saved order at Central by its pickup number
+    Then the viewed order belongs to Central and is an in-progress takeaway order
+
+    Examples:
+      | reason input             |
+      | no request body          |
+      | a missing reason         |
+      | a reason of only spaces  |
+
+  @takeaway_quantity
+  Scenario Outline: Change the quantity of a saved menu item and portion directly
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When staff change the Half paneer sandwich quantity to <quantity>
+    Then the saved Half paneer sandwich has quantity <quantity> and keeps its original item ID and price
+
+    Examples:
+      | quantity |
+      | 1        |
+      | 3        |
+
+  @takeaway_checkout
+  Scenario: Finalize a bill from the remaining takeaway order lines
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When staff add a Full paneer sandwich with quantity 1
+    And staff remove the entire Half paneer sandwich entry
+    And staff check out the order with total "175.00"
+    Then the bill contains only one Full paneer sandwich and totals ₹175.00
+    And the saved order is checked out and keeps its original pickup number
+    And the order's stored status is checked out
+    And staff cannot change or abandon the checked-out order
+
+  @takeaway_checkout
+  Scenario: Return the same bill when staff retry checkout after a menu price change
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When staff check out the order with total "199.00"
+    Then the bill totals ₹199.00
+    When staff change the Lunch price of a Half paneer sandwich to ₹110.00
+    Then retrying checkout with total "199.00" returns the original bill
+
+  @takeaway_checkout
+  Scenario: Reject checkout for an abandoned takeaway order
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When staff mark that order as abandoned with reason "Customer left before checkout"
+    And staff check out the order with total "199.00"
+    Then checkout is rejected
+    And the saved order is abandoned and keeps its original pickup number
+
+  @takeaway_checkout
+  Scenario: Reject checkout for a takeaway order with no remaining lines
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When staff remove the Half paneer sandwich line without a comment
+    And staff check out the order with total "0.00"
+    Then checkout is rejected
+    When staff view the saved order at Central by its pickup number
+    Then the viewed order belongs to Central and is an in-progress takeaway order
+
+  @takeaway_checkout
+  Scenario: Require an order total for checkout
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When staff check out without an order total
+    Then the checkout request is rejected as invalid
+    When staff view the saved order at Central by its pickup number
+    Then the viewed order belongs to Central and is an in-progress takeaway order
+
+  @takeaway_checkout
+  Scenario: Reject a checkout total that is stale after a quantity change
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When staff change the Half paneer sandwich quantity to 1
+    And staff check out the order with total "199.00"
+    Then checkout is rejected
+    When staff view the saved order at Central by its pickup number
+    Then the viewed order belongs to Central and is an in-progress takeaway order
+
+  @takeaway_checkout
+  Scenario: Reject an invalid checkout amount
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When staff check out the order with total "199.001"
+    Then the checkout request is rejected as invalid

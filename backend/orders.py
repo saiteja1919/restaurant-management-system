@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import (
@@ -11,12 +12,14 @@ from pydantic import (
     StringConstraints,
     field_serializer,
     field_validator,
+    with_config,
 )
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     DateTime,
     Engine,
+    Enum as DatabaseEnum,
     ForeignKey,
     Select,
     UniqueConstraint,
@@ -24,6 +27,7 @@ from sqlalchemy import (
     select,
 )
 from sqlalchemy.orm import Mapped, Session, joinedload, mapped_column, relationship
+from typing_extensions import TypedDict
 
 from database import Base, SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN, lock_sqlite_writer
 from restaurants import RestaurantMenuRepository
@@ -32,7 +36,12 @@ if TYPE_CHECKING:
     from menus import MenuRepository
 
 
-_OrderStatus = Literal["in_progress", "abandoned"]
+class OrderStatus(StrEnum):
+    IN_PROGRESS = "in_progress"
+    ABANDONED = "abandoned"
+    CHECKED_OUT = "checked_out"
+
+
 _NonblankText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 _PositiveInteger = Annotated[int, Field(strict=True, gt=0, le=SQLITE_INTEGER_MAX)]
 
@@ -64,6 +73,25 @@ class OrderItemRemoval(BaseModel):
     comment: _OptionalText = None
 
 
+class OrderItemQuantityUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    quantity: _PositiveInteger
+
+
+class OrderAbandonment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: _NonblankText
+
+
+@with_config(ConfigDict(extra="forbid"))
+class OrderCustomerUpdate(TypedDict, total=False):
+    customer_name: _NonblankText
+    customer_phone: _OptionalText
+    customer_email: _OptionalText
+
+
 class TakeawayOrderInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -71,6 +99,22 @@ class TakeawayOrderInput(BaseModel):
     customer_phone: _OptionalText = None
     customer_email: _OptionalText = None
     items: Annotated[list[OrderItemInput], Field(min_length=1)]
+
+
+class OrderCheckoutInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    order_total: Annotated[str, StringConstraints(strict=True, pattern=r"^[0-9]+(?:\.[0-9]{1,2})?$")]
+
+    @field_validator("order_total")
+    @classmethod
+    def normalize_order_total(cls, value: str) -> str:
+        rupees, _, paise = value.partition(".")
+        return f"{rupees.lstrip('0') or '0'}.{paise.ljust(2, '0')}"
+
+
+def _format_rupees(paise: int) -> str:
+    return f"{paise // 100}.{paise % 100:02d}"
 
 
 class OrderItem(BaseModel):
@@ -85,7 +129,7 @@ class OrderItem(BaseModel):
 
     @field_serializer("unit_price", when_used="json")
     def serialize_unit_price(self, paise: int) -> str:
-        return f"{paise // 100}.{paise % 100:02d}"
+        return _format_rupees(paise)
 
 
 class Order(BaseModel):
@@ -94,11 +138,12 @@ class Order(BaseModel):
     id: int
     restaurant_id: int
     type: Literal["takeaway"]
-    status: _OrderStatus
+    status: OrderStatus
     pickup_number: int
     customer_name: str
     customer_phone: str | None
     customer_email: str | None
+    abandonment_reason: str | None
     created_at: datetime
     items: list[OrderItem]
 
@@ -110,23 +155,45 @@ class Order(BaseModel):
         return value
 
 
+class OrderBill(BaseModel):
+    order_id: int
+    total: str
+    items: list[OrderItem]
+
+
 class _OrderRow(Base):
     __tablename__ = "orders"
-    __table_args__ = (
-        UniqueConstraint("restaurant_id", "pickup_number"),
-        CheckConstraint("status IN ('in_progress', 'abandoned')", name="ck_orders_status"),
-    )
+    __table_args__ = (UniqueConstraint("restaurant_id", "pickup_number"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"))
     type: Mapped[str] = mapped_column(default="takeaway")
-    status: Mapped[str] = mapped_column(default="in_progress")
+    status: Mapped[OrderStatus] = mapped_column(
+        DatabaseEnum(
+            OrderStatus,
+            values_callable=lambda statuses: [status.value for status in statuses],
+            name="ck_orders_status",
+            native_enum=False,
+            create_constraint=True,
+            validate_strings=True,
+        ),
+        default=OrderStatus.IN_PROGRESS,
+    )
     pickup_number: Mapped[int] = mapped_column(BigInteger)
     customer_name: Mapped[str]
     customer_phone: Mapped[str | None]
     customer_email: Mapped[str | None]
+    abandonment_reason: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     items: Mapped[list[_OrderItemRow]] = relationship(order_by="_OrderItemRow.id")
+    bill: Mapped[_OrderBillRow | None] = relationship()
+
+
+class _OrderBillRow(Base):
+    __tablename__ = "order_bills"
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    total: Mapped[str]
 
 
 class _OrderItemRow(Base):
@@ -175,7 +242,7 @@ def reject_ordered_price_changes(session: Session, changed_portions: dict[int, s
         select(_OrderItemRow.menu_item_id, _OrderItemRow.portion)
         .join(_OrderRow)
         .where(
-            _OrderRow.status == "in_progress",
+            _OrderRow.status == OrderStatus.IN_PROGRESS,
             _OrderItemRow.removed.is_(False),
             _OrderItemRow.menu_item_id.in_(changed_portions),
         )
@@ -279,9 +346,15 @@ class OrderRepository:
 
     def _lock_in_progress_order(self, session: Session, order_id: int) -> _OrderRow:
         order = self._lock_order(session, order_id)
-        if order.status != "in_progress":
+        if order.status != OrderStatus.IN_PROGRESS:
             raise OrderConflict("Order is no longer in progress")
         return order
+
+    def update_customer(self, order_id: int, changes: OrderCustomerUpdate) -> None:
+        with Session(self._engine) as session, session.begin():
+            order = self._lock_in_progress_order(session, order_id)
+            for field, value in changes.items():
+                setattr(order, field, value)
 
     def add_item(self, order_id: int, item: OrderItemAddition) -> OrderItem:
         with Session(self._engine) as session, session.begin():
@@ -294,19 +367,66 @@ class OrderRepository:
             session.flush()
             return OrderItem.model_validate(row)
 
+    @staticmethod
+    def _get_item(session: Session, order_id: int, line_id: int) -> _OrderItemRow:
+        if not SQLITE_INTEGER_MIN <= line_id <= SQLITE_INTEGER_MAX:
+            raise OrderResourceNotFound("Order item not found")
+        item = session.get(_OrderItemRow, line_id)
+        if item is None or item.order_id != order_id:
+            raise OrderResourceNotFound("Order item not found")
+        return item
+
+    def update_quantity(self, order_id: int, line_id: int, quantity: int) -> OrderItem:
+        with Session(self._engine) as session, session.begin():
+            self._lock_in_progress_order(session, order_id)
+            item = self._get_item(session, order_id, line_id)
+            if item.removed:
+                raise OrderResourceNotFound("Order item not found")
+            item.quantity = quantity
+            return OrderItem.model_validate(item)
+
     def remove_item(self, order_id: int, line_id: int, comment: str | None) -> None:
         with Session(self._engine) as session, session.begin():
             self._lock_in_progress_order(session, order_id)
-            if not SQLITE_INTEGER_MIN <= line_id <= SQLITE_INTEGER_MAX:
-                raise OrderResourceNotFound("Order item not found")
-            item = session.get(_OrderItemRow, line_id)
-            if item is None or item.order_id != order_id:
-                raise OrderResourceNotFound("Order item not found")
+            item = self._get_item(session, order_id, line_id)
             if not item.removed:
                 item.removed = True
                 item.removal_comment = comment
 
-    def abandon_order(self, order_id: int) -> None:
+    def abandon_order(self, order_id: int, reason: str) -> None:
         with Session(self._engine) as session, session.begin():
             order = self._lock_order(session, order_id)
-            order.status = "abandoned"
+            if order.status == OrderStatus.ABANDONED:
+                return
+            if order.status != OrderStatus.IN_PROGRESS:
+                raise OrderConflict("Order is no longer in progress")
+            order.status = OrderStatus.ABANDONED
+            order.abandonment_reason = reason
+
+    def checkout_order(self, order_id: int, order_total: str) -> OrderBill:
+        with Session(self._engine) as session, session.begin():
+            order = self._lock_order(session, order_id)
+            if order.status not in (OrderStatus.IN_PROGRESS, OrderStatus.CHECKED_OUT):
+                raise OrderConflict("Order is no longer in progress")
+
+            items = [OrderItem.model_validate(item) for item in order.items if not item.removed]
+            first_checkout = order.status == OrderStatus.IN_PROGRESS
+            if first_checkout:
+                if not items:
+                    raise OrderConflict("Order has no items to check out")
+                total_paise = sum(item.unit_price * item.quantity for item in items)
+                total = _format_rupees(total_paise)
+            else:
+                bill = order.bill
+                if bill is None:
+                    raise OrderConflict("Order has no finalized bill")
+                total = bill.total
+
+            if order_total != total:
+                raise OrderConflict(f"Submitted order total does not match the order total of {total}")
+
+            if first_checkout:
+                order.bill = _OrderBillRow(total=total)
+                order.status = OrderStatus.CHECKED_OUT
+
+            return OrderBill(order_id=order.id, total=total, items=items)

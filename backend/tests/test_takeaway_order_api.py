@@ -1,3 +1,8 @@
+import json
+from contextlib import closing
+from sqlite3 import IntegrityError, connect
+
+import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 
@@ -191,6 +196,47 @@ def verify_contact_detail(client, order, name, detail, value):
     assert customer_details(get_order(client, order["id"])) == expected
 
 
+@given("Central has an in-progress takeaway order for a customer with a phone and email", target_fixture="order")
+def place_order_with_contacts(client, restaurant_menu, sandwich):
+    return place_half_sandwich_order(
+        client,
+        restaurant_menu[0],
+        sandwich,
+        "Anjali Rao",
+        customer_phone="+919876543210",
+        customer_email="anjali@example.com",
+    )
+
+
+@when("staff submit this customer update", target_fixture="customer_update")
+def update_customer_details(client, order, docstring):
+    return client.patch(f"/orders/{order['id']}", json=json.loads(docstring))
+
+
+@then("the customer update succeeds with no response body")
+def verify_customer_update(customer_update):
+    assert customer_update.status_code == 204, customer_update.text
+    assert customer_update.content == b""
+
+
+@then("the saved order keeps its original pickup number and items")
+def verify_order_after_customer_update(client, order):
+    saved = get_order(client, order["id"])
+    assert saved["id"] == order["id"]
+    assert saved["pickup_number"] == order["pickup_number"]
+    assert saved["items"] == order["items"]
+
+
+@then(parsers.parse('the saved customer is "{name}" with phone "{phone}" and email "{email}"'))
+def verify_saved_customer(client, order, name, phone, email):
+    assert customer_details(get_order(client, order["id"])) == {"name": name, "phone": phone, "email": email}
+
+
+@then(parsers.parse("the customer update is rejected with status {status_code:d}"))
+def verify_customer_update_rejected(customer_update, status_code):
+    assert customer_update.status_code == status_code, customer_update.text
+
+
 @when(
     parsers.parse("staff try to place a takeaway order at Central with {invalid_input}"),
     target_fixture="rejected_order",
@@ -226,12 +272,14 @@ def verify_rejected_order(rejected_order):
 
 
 @when("staff add one Full paneer sandwich without a comment")
+@when("staff add a Full paneer sandwich with quantity 1")
 def add_line(client, order, sandwich):
     response = client.post(f"/orders/{order['id']}/items", json=order_line(sandwich["id"], "Full", 1))
     assert response.status_code == 201, response.text
 
 
 @when("staff remove the Half paneer sandwich line without a comment")
+@when("staff remove the entire Half paneer sandwich entry")
 def remove_line(client, order):
     line_id = order["items"][0]["id"]
     response = client.post(f"/orders/{order['id']}/items/{line_id}/remove")
@@ -285,9 +333,9 @@ def verify_catalog_price(client, sandwich, price):
     assert item["prices"] == {**sandwich["prices"], "Half": price}
 
 
-@when("staff mark that order as abandoned")
-def abandon_order(client, order):
-    response = client.post(f"/orders/{order['id']}/abandon")
+@when(parsers.parse('staff mark that order as abandoned with reason "{reason}"'))
+def abandon_order(client, order, reason):
+    response = client.post(f"/orders/{order['id']}/abandon", json={"reason": reason})
     assert response.status_code == 204, response.text
 
 
@@ -296,3 +344,125 @@ def verify_abandoned_order(client, order):
     saved = get_order(client, order["id"])
     assert saved["status"] == "abandoned"
     assert saved["pickup_number"] == order["pickup_number"]
+
+
+@then(parsers.parse('the viewed order is abandoned and shows the reason "{reason}"'))
+def verify_abandonment_reason(viewed_order, reason):
+    assert viewed_order["status"] == "abandoned"
+    assert viewed_order.get("abandonment_reason") == reason
+
+
+@when(parsers.parse("staff try to abandon the order with {reason_input}"), target_fixture="abandonment")
+def attempt_abandonment(client, order, reason_input):
+    payloads = {
+        "no request body": None,
+        "a missing reason": {},
+        "a reason of only spaces": {"reason": "   "},
+    }
+    return client.post(f"/orders/{order['id']}/abandon", json=payloads[reason_input])
+
+
+@then("the abandonment request is rejected as invalid")
+def verify_abandonment_rejected(abandonment):
+    assert abandonment.status_code == 422, abandonment.text
+
+
+@when(parsers.parse("staff change the Half paneer sandwich quantity to {quantity:d}"))
+def change_half_quantity(client, order, quantity):
+    response = client.patch(
+        f"/orders/{order['id']}/items/{order['items'][0]['id']}", json={"quantity": quantity}
+    )
+    assert response.status_code == 200, response.text
+
+
+@then(parsers.parse("the saved Half paneer sandwich has quantity {quantity:d} and keeps its original item ID and price"))
+def verify_half_quantity(client, order, quantity):
+    original_item = order["items"][0]
+    saved = get_order(client, order["id"])
+    assert saved["pickup_number"] == order["pickup_number"]
+    assert saved["items"] == [{**original_item, "quantity": quantity}]
+
+
+@when(parsers.parse('staff check out the order with total "{total}"'), target_fixture="checkout")
+def check_out(client, order, total):
+    return client.post(f"/orders/{order['id']}/checkout", json={"order_total": total})
+
+
+@when("staff check out without an order total", target_fixture="checkout")
+def check_out_without_total(client, order):
+    return client.post(f"/orders/{order['id']}/checkout")
+
+
+@then(parsers.parse("the bill totals ₹{total}"))
+def verify_bill_total(checkout, order, total):
+    assert checkout.status_code == 200, checkout.text
+    bill = checkout.json()
+    assert bill["order_id"] == order["id"]
+    assert bill["total"] == total
+
+
+@then(parsers.parse("the bill contains only one Full paneer sandwich and totals ₹{total}"))
+def verify_bill_lines(checkout, order, sandwich, total):
+    verify_bill_total(checkout, order, total)
+    (line,) = checkout.json()["items"]
+    assert (line["menu_item_id"], line["portion"], line["quantity"], line["unit_price"]) == (
+        sandwich["id"], "Full", 1, "175.00"
+    )
+    assert line["id"] != order["items"][0]["id"]
+
+
+@then("the saved order is checked out and keeps its original pickup number")
+def verify_checked_out_order(client, order):
+    response = lookup_pickup(client, order["restaurant_id"], order["pickup_number"])
+    assert response.status_code == 200, response.text
+    saved = response.json()
+    assert saved["id"] == order["id"]
+    assert saved["status"] == "checked_out"
+    assert saved["pickup_number"] == order["pickup_number"]
+
+
+@then("the order's stored status is checked out")
+def verify_stored_checkout_status(saved_database, order):
+    status = saved_database.execute("SELECT status FROM orders WHERE id = ?", (order["id"],)).fetchone()
+    assert status == ("checked_out",)
+
+
+@then("staff cannot change or abandon the checked-out order")
+def verify_checked_out_order_is_closed(client, order, sandwich, checkout):
+    path = f"/orders/{order['id']}"
+    line_id = checkout.json()["items"][0]["id"]
+    add = client.post(f"{path}/items", json=order_line(sandwich["id"]))
+    change = client.patch(f"{path}/items/{line_id}", json={"quantity": 2})
+    remove = client.post(f"{path}/items/{line_id}/remove")
+    abandon = client.post(f"{path}/abandon", json={"reason": "Customer left"})
+    for response in (add, change, remove, abandon):
+        assert response.status_code == 409, response.text
+
+
+@then(parsers.parse('retrying checkout with total "{total}" returns the original bill'))
+def verify_checkout_retry(client, order, checkout, total):
+    retry = check_out(client, order, total)
+    assert retry.status_code == 200, retry.text
+    assert retry.json() == checkout.json()
+
+
+@then("checkout is rejected")
+def verify_checkout_conflict(checkout):
+    assert checkout.status_code == 409, checkout.text
+
+
+@then("the checkout request is rejected as invalid")
+def verify_invalid_checkout(checkout):
+    assert checkout.status_code == 422, checkout.text
+
+
+@pytest.mark.takeaway_checkout
+def test_order_status_rejects_values_outside_the_current_lifecycle(client, tmp_path):
+    menu_id = create_menu(client, "Lunch")
+    restaurant_id = assign_lunch_at_location(client, "Central", menu_id)
+    sandwich = create_sandwich(client, menu_id, "99.50", "175.00")
+    order = place_half_sandwich_order(client, restaurant_id, sandwich, "Anjali Rao")
+
+    with closing(connect(tmp_path / "restaurants.sqlite3")) as connection, connection:
+        with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+            connection.execute("UPDATE orders SET status = ? WHERE id = ?", ("unknown_status", order["id"]))

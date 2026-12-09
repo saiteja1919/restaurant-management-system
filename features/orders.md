@@ -6,18 +6,19 @@
 - The first release covers takeaway orders. A takeaway order belongs to a restaurant and is placed without a table. Dine-in and [subscriptions](subscriptions.md) are separate workflows.
 - Customers can order items from the restaurant's assigned menus. Each [menu item](menus.md) is priced by the selected portion.
 - A takeaway order requires a customer name. A name containing only whitespace is blank. Phone number and email are independently optional.
-- Staff can add or remove items after placing a takeaway order. Comments on those changes are optional.
+- Staff can correct the customer name, phone number, or email on an in-progress order. Each update changes only the supplied fields. Staff can clear the phone number or email.
+- Staff can add items, change an existing item's quantity directly, or remove items after placing a takeaway order. Adding an item requires no comment. Removal comments are optional.
 - Taxes and service charge are yet to be confirmed.
 
 ## Order lifecycle
 
-Placing a takeaway order saves it and its items in the database with status `in_progress`. Later edits update that saved order. If the customer leaves before checkout, staff can mark the order `abandoned`. The abandoned order keeps its items, order ID, and pickup token for reference. Only in-progress orders can be edited or block a menu price change. Checkout and payment will define their own steps later.
+Placing a takeaway order saves it and its items in the database with status `in_progress`. Later edits update that saved order. Staff must give a nonblank reason to mark an order `abandoned` before checkout. The abandoned order keeps that reason, its items, order ID, and pickup token for reference. Finalizing the bill changes the order status to `checked_out`. Only in-progress orders can be edited or block a menu price change. See [checkout and payment](checkout-and-payment.md) for bill finalization.
 
 ## Data model
 
 | Table | Columns | Constraints |
 | --- | --- | --- |
-| `orders` | `id`, `restaurant_id`, `type`, `status`, `pickup_number`, `customer_name`, `customer_phone`, `customer_email`, `created_at` | `id` is the primary key. `restaurant_id` references `restaurants.id`. `type` is `takeaway` in the first release. `status` is `in_progress` or `abandoned`. The customer name is required. Phone and email are nullable. The pair `(restaurant_id, pickup_number)` is unique. |
+| `orders` | `id`, `restaurant_id`, `type`, `status`, `pickup_number`, `customer_name`, `customer_phone`, `customer_email`, `abandonment_reason`, `created_at` | `id` is the primary key. `restaurant_id` references `restaurants.id`. `type` is `takeaway` in the first release. The status must be `in_progress`, `abandoned`, or `checked_out`. The API returns the stored status. The customer name is required. Phone and email are nullable. The pair `(restaurant_id, pickup_number)` is unique. |
 | `order_items` | `id`, `order_id`, `menu_item_id`, `portion`, `quantity`, `unit_price_paise`, `comment`, `removed`, `removal_comment` | `id` is the primary key. `order_id` references `orders.id` and `menu_item_id` references `menu_items.id`. Quantity is positive. The unit price records the menu price in whole paise when the line was added. Comments on additions and removals are nullable. Removed lines are kept so their comments are preserved. |
 | `restaurant_pickup_counters` | `restaurant_id`, `last_pickup_number` | `restaurant_id` is the primary key and references `restaurants.id`. The counter and new order are saved in the same transaction. |
 
@@ -34,11 +35,14 @@ The order ID is unique across the database. Each restaurant location issues its 
 | `POST /restaurants/{restaurant_id}/orders` | Save a takeaway order with a customer name and one or more lines. Each line supplies `menu_item_id`, `portion`, and `quantity`. Returns `201` with the order and its pickup number. |
 | `GET /restaurants/{restaurant_id}/orders/{pickup_number}` | View the saved order at the selected restaurant location by its pickup number. Returns `404` if that location has no order with the number. |
 | `GET /orders/{order_id}` | Retrieve the saved order by its internal order ID, including its status and current items. |
+| `PATCH /orders/{order_id}` | Update the supplied `customer_name`, `customer_phone`, or `customer_email` fields on an in-progress order. Use `null` to clear a phone number or email. Returns `204` with an empty body. |
 | `POST /orders/{order_id}/items` | Add a line to an in-progress order. Accepts an optional `comment`. Returns `201` with the new line. |
+| `PATCH /orders/{order_id}/items/{line_id}` | Set the saved line's `quantity` to a positive integer. Returns `200` with the updated line and its saved unit price. |
 | `POST /orders/{order_id}/items/{line_id}/remove` | Remove a line from an in-progress order. Accepts an optional body with `comment`. Returns `204`. |
-| `POST /orders/{order_id}/abandon` | Mark the order abandoned. Returns `204`, including on retries. |
+| `POST /orders/{order_id}/abandon` | Mark the order abandoned with a required `reason`. Returns `204`, including on retries. Order lookups return the saved `abandonment_reason`. |
+| `POST /orders/{order_id}/checkout` | Finalize the bill and return it with `200`. Requires `order_total` as a decimal rupee string. A retry with the same total returns the saved bill. |
 
-Order line responses show `unit_price` as a decimal rupee string with two decimal places. Unknown restaurants, orders, or order lines return `404`. An unavailable menu item or portion returns `422`. Item edits on an abandoned order return `409`.
+Order line responses show `unit_price` as a decimal rupee string with two decimal places. Unknown restaurants, orders, or order lines return `404`. An unavailable menu item or portion returns `422`. Attempts to edit an abandoned or checked-out order return `409`. An abandonment retry keeps the original reason.
 
 ## Temporary rule for menu price changes
 

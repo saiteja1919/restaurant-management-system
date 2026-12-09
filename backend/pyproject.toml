@@ -10,4 +10,8 @@ markers = [
     "menu_items: Menu item creation, editing, and assignment scenarios",
     "menu_item_batch: Batch creation and replacement of menu items",
     "takeaway_orders: Takeaway order placement and item changes",
+    "takeaway_customer_details: Customer detail changes on saved takeaway orders",
+    "takeaway_abandonment_reason: Required reason for abandoning a takeaway order",
+    "takeaway_quantity: Direct quantity changes on saved takeaway orders",
+    "takeaway_checkout: Takeaway bill finalization",
 ]

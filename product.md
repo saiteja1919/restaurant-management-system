@@ -4,7 +4,7 @@ A restaurant management system for owners and restaurant staff, covering order t
 
 ## Implementation progress
 
-The next backend milestone is **takeaway checkout**. [Checkout and payment spec](features/checkout-and-payment.md)
+The next backend milestone is **recording payments for finalized takeaway bills**. [Checkout and payment spec](features/checkout-and-payment.md)
 
 The next frontend task is to **connect takeaway order entry to the existing API**. [Orders spec](features/orders.md#fastapi-endpoints)
 
@@ -14,9 +14,9 @@ The next frontend task is to **connect takeaway order entry to the existing API*
 | [Menu setup and restaurant assignment](features/menus.md) | Backend and frontend implemented |
 | [Menu items and portion prices](features/menus.md) | Backend and frontend implemented for item creation and editing. |
 | [Menu item CSV import and export](frontend/README.md#bulk-menu-items-csv) | Frontend supports CSV import and export. The backend saves imported items in a single batch. |
-| [Takeaway orders](features/orders.md) | Backend implemented for placement, pickup lookup by location, item edits, and abandonment. Frontend integration is pending. |
+| [Takeaway orders](features/orders.md) | Backend implemented for placement, pickup lookup by location, item and customer detail edits, and abandonment with a reason. Frontend integration is pending. |
 | [Dine-in orders](features/orders.md) | Deferred. |
-| [Checkout](features/checkout-and-payment.md) | Planned. Finalize a bill from a saved takeaway order. |
+| [Checkout](features/checkout-and-payment.md) | Backend implemented for finalizing takeaway bills. |
 | [Payment recording](features/checkout-and-payment.md) | Planned after checkout. Record split payments across card, UPI, and cash. |
 | [Promo codes](features/promo-codes.md) | Planned for checkout |
 | [Meal subscriptions](features/subscriptions.md) | Planned. Monthly billing and payment. |
