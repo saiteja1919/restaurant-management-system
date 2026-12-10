@@ -35,7 +35,7 @@ Validation errors from FastAPI (422) are shown next to the matching form field.
 
 ## Bulk menu items (CSV)
 
-On a menu's page, **Import CSV** adds or updates many items at once. Download the starter file from the import dialog, or use [`public/menu-items-template.csv`](public/menu-items-template.csv) (also served at `/menu-items-template.csv`).
+On a menu's page, **Import CSV** adds or updates many items at once. **Create / edit CSV** lets you choose portion sizes (Half, 30 ml, 1 L, or any name you type) and downloads a template with a price column for each; the last choice is remembered in the browser. It can also open an existing CSV to add or remove portion columns while keeping its rows. A default food template is in [`public/menu-items-template.csv`](public/menu-items-template.csv) (also served at `/menu-items-template.csv`).
 
 ```csv
 id,name,category,description,image_url,price:standard,price:Half,price:Full
@@ -43,10 +43,13 @@ id,name,category,description,image_url,price:standard,price:Half,price:Full
 ,Paneer Tikka,Starters,Char-grilled cottage cheese with mint chutney,,,180.00,320.00
 ```
 
-- One `price:<portion>` column per portion size; leave a cell empty when an item doesn't come in that portion. A plain `price` column means `standard`.
+- One `price:<portion>` column per portion size, with any name (`price:30 ml`, `price:1 L`). Add as many as you need; leave a cell empty when an item doesn't come in that portion. A plain `price` column means `standard`. Other unknown columns that contain data are reported as errors, not ignored.
 - Empty `id` → new item. An `id` of an item already on the menu → that item is updated (its prices are replaced by the row's prices).
+- Include only the items you want to add or update. Items left out of the file stay on the menu.
+- The preview compares each row that has an `id` with the saved item. Changed rows are marked **Update**, listed first and show old → new values; rows with no differences are marked **No change**, listed last and not sent to the API. `40` and `40.00` count as the same price.
+- A new row with the same name and category (ignoring case and extra spaces) as an item on the menu, or as an earlier row, is skipped. The API applies the same rule.
 - **Export CSV** downloads the menu's current items in the same format, so the easiest bulk edit is: export → edit in Excel / Google Sheets → import.
-- Rows are checked in the browser first; rows with errors are listed and skipped. The valid rows are then sent in **one request** to `POST /menus/{id}/items/batch`, which saves them in a single transaction: if the server rejects any row, nothing is saved and the rejected rows are marked. Up to 1000 rows per import.
+- Rows are checked in the browser first; rows with errors can be fixed in the preview table (name, category and prices), and any still showing an error are skipped. Fixes apply to the import only; the CSV file itself is not changed. The new and changed rows are then sent in **one request** to `POST /menus/{id}/items/batch`, which saves them in a single transaction: if the server rejects any row, nothing is saved, and the rejected rows are marked and can be fixed and sent again. Up to 1000 rows per import.
 
 ## Code layout
 

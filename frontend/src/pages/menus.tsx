@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { BookOpen01, FileDownload02, InfoCircle, Plus, SearchLg } from "@untitledui/icons";
+import { BookOpen01, FileDownload02, Plus, SearchLg } from "@untitledui/icons";
 import { Link, useNavigate } from "react-router";
 import { EmptyState } from "@/components/application/empty-state/empty-state";
 import { Table, TableCard } from "@/components/application/table/table";
@@ -10,8 +10,8 @@ import { ErrorBanner } from "@/components/feedback/error-banner";
 import { FeaturedIcon } from "@/components/foundations/featured-icon/featured-icon";
 import { PageHeader } from "@/components/layout/page-header";
 import { CreateMenuModal } from "@/components/menus/create-menu-modal";
+import { TemplateModal } from "@/components/menus/template-builder";
 import { loadCatalog } from "@/lib/menu-catalog";
-import { downloadTemplate } from "@/lib/menu-items-csv";
 import { useAsync } from "@/lib/use-async";
 
 export const Menus = () => {
@@ -19,6 +19,7 @@ export const Menus = () => {
     const { data, error, isLoading, reload } = useAsync(loadCatalog);
     const [query, setQuery] = useState("");
     const [isCreating, setIsCreating] = useState(false);
+    const [isTemplateOpen, setIsTemplateOpen] = useState(false);
 
     const menus = useMemo(() => {
         const q = query.trim().toLowerCase();
@@ -35,8 +36,8 @@ export const Menus = () => {
                 description="Create menus once and share them across your locations."
                 actions={
                     <>
-                        <Button color="secondary" size="md" iconLeading={FileDownload02} onClick={downloadTemplate}>
-                            Sample CSV
+                        <Button color="secondary" size="md" iconLeading={FileDownload02} onClick={() => setIsTemplateOpen(true)}>
+                            Create / edit CSV
                         </Button>
                         <Button size="md" iconLeading={Plus} onClick={() => setIsCreating(true)}>
                             Create menu
@@ -144,14 +145,7 @@ export const Menus = () => {
                 )}
             </TableCard.Root>
 
-            <div className="mt-4 flex items-start gap-2 text-sm text-tertiary">
-                <InfoCircle className="mt-0.5 size-4 shrink-0 text-fg-quaternary" aria-hidden="true" />
-                <p>
-                    The API has no “list all menus” endpoint yet, so this catalog shows menus assigned to any restaurant plus unassigned menus created in this
-                    browser.
-                </p>
-            </div>
-
+            <TemplateModal isOpen={isTemplateOpen} onOpenChange={setIsTemplateOpen} />
             <CreateMenuModal isOpen={isCreating} onOpenChange={setIsCreating} onCreated={() => void reload()} />
         </>
     );
