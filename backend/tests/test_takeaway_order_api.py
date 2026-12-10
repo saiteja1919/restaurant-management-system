@@ -94,6 +94,14 @@ def place_takeaway_order(client, restaurant_menu, sandwich, name):
     return place_half_sandwich_order(client, restaurant_menu[0], sandwich, name)
 
 
+@when("captains place a takeaway order with these customer fields", target_fixture="order")
+def place_order_with_customer_fields(client, restaurant_menu, sandwich, docstring):
+    payload = {"items": [order_line(sandwich["id"])], **json.loads(docstring)}
+    response = place_order(client, restaurant_menu[0], payload)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
 @when(
     parsers.parse('captains place a takeaway order for "{name}" with customer {detail} "{value}"'),
     target_fixture="order",
@@ -191,6 +199,31 @@ def verify_name_only(viewed_order, name):
     }
 
 
+@then("the order has no customer details")
+def verify_no_customer_details(order, viewed_order):
+    for saved in (order, viewed_order):
+        assert all(saved[f"customer_{field}"] is None for field in ("name", "phone", "email"))
+
+
+@then("the stored customer name is null")
+def verify_stored_customer_name(saved_database, order):
+    name = saved_database.execute("SELECT customer_name FROM orders WHERE id = ?", (order["id"],)).fetchone()
+    assert name == (None,)
+
+
+@then("looking up the order by its order ID returns the same order")
+def verify_lookup_by_order_id(client, order, viewed_order):
+    assert get_order(client, order["id"]) == viewed_order
+
+
+@then("the saved name is empty and the order keeps its phone number and email")
+def verify_name_cleared(client, order):
+    saved = get_order(client, order["id"])
+    assert saved["customer_name"] is None
+    assert saved["customer_phone"] == order["customer_phone"]
+    assert saved["customer_email"] == order["customer_email"]
+
+
 @then(
     parsers.parse('the saved order has name "{name}" and customer {detail} "{value}" with the other contact detail empty')
 )
@@ -261,10 +294,8 @@ def submit_invalid_order(client, restaurant_menu, sandwich, invalid_input):
         payload["table_number"] = 1
     elif invalid_input == "order type dine-in":
         payload["type"] = "dine_in"
-    elif invalid_input == "no customer name":
-        del payload["customer_name"]
-    elif invalid_input == "a customer name containing only spaces":
-        payload["customer_name"] = "   "
+    elif invalid_input == "a numeric customer name":
+        payload["customer_name"] = 123
     else:
         raise AssertionError(f"Unknown test case: {invalid_input}")
     return place_order(client, restaurant_menu[0], payload)

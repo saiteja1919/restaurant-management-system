@@ -13,6 +13,31 @@ Feature: Place and edit takeaway orders
     And the order contains two Half paneer sandwiches at ₹99.50 each
     And the order has customer name "Anjali Rao" and no phone number or email
 
+  @takeaway_customer_details
+  Scenario Outline: Place and find a takeaway order without customer details
+    When captains place a takeaway order with these customer fields
+      """
+      <customer fields>
+      """
+    And captains view the saved order at Central by its pickup number
+    Then the viewed order belongs to Central and is an in-progress takeaway order
+    And the order has no customer details
+    And the stored customer name is null
+    And looking up the order by its order ID returns the same order
+    When captains submit this customer update
+      """
+      {"customer_name": "Anjali Shah", "customer_phone": "+919876543210", "customer_email": "anjali@example.com"}
+      """
+    Then the customer update succeeds with no response body
+    And the saved order keeps its original pickup number and items
+    And the saved customer is "Anjali Shah" with phone "+919876543210" and email "anjali@example.com"
+
+    Examples:
+      | customer fields                                                          |
+      | {}                                                                       |
+      | {"customer_name": null, "customer_phone": null, "customer_email": null}  |
+      | {"customer_name": "   ", "customer_phone": "", "customer_email": "   "} |
+
   Scenario Outline: Provide either a phone number or an email with the customer name
     When captains place a takeaway order for "Anjali Rao" with customer <detail> "<value>"
     Then the saved order has name "Anjali Rao" and customer <detail> "<value>" with the other contact detail empty
@@ -44,15 +69,16 @@ Feature: Place and edit takeaway orders
     And the saved order has name "Anjali Rao" and customer phone "+919876543210" with the other contact detail empty
 
   @takeaway_customer_details
-  Scenario Outline: Reject an update that would clear the customer's name
-    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+  Scenario Outline: Clear the saved customer name and retain the contact details
+    Given Central has an in-progress takeaway order for a customer with a phone and email
     When captains submit this customer update
       """
-      {"customer_name": <name>, "customer_email": "anjali@example.com"}
+      {"customer_name": <name>}
       """
-    Then the customer update is rejected with status 422
-    When captains view the saved order at Central by its pickup number
-    Then the order has customer name "Anjali Rao" and no phone number or email
+    Then the customer update succeeds with no response body
+    And the saved order keeps its original pickup number and items
+    And the saved name is empty and the order keeps its phone number and email
+    And the stored customer name is null
 
     Examples:
       | name  |
@@ -93,8 +119,7 @@ Feature: Place and edit takeaway orders
       | no items                                 |
       | table number 1                           |
       | order type dine-in                       |
-      | no customer name                         |
-      | a customer name containing only spaces   |
+      | a numeric customer name                  |
 
   Scenario: Add and remove items without entering a comment
     Given Central has an in-progress takeaway order for two Half paneer sandwiches

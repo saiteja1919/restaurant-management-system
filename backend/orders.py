@@ -95,7 +95,7 @@ class OrderAbandonment(BaseModel):
 
 @with_config(ConfigDict(extra="forbid"))
 class OrderCustomerUpdate(TypedDict, total=False):
-    customer_name: _NonblankText
+    customer_name: _OptionalText
     customer_phone: _OptionalText
     customer_email: _OptionalText
 
@@ -103,7 +103,7 @@ class OrderCustomerUpdate(TypedDict, total=False):
 class TakeawayOrderInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    customer_name: _NonblankText
+    customer_name: _OptionalText = None
     customer_phone: _OptionalText = None
     customer_email: _OptionalText = None
     items: Annotated[list[OrderItemInput], Field(min_length=1)]
@@ -193,7 +193,7 @@ class Order(BaseModel):
     type: Literal["takeaway"]
     status: OrderStatus
     pickup_number: int
-    customer_name: str
+    customer_name: str | None
     customer_phone: str | None
     customer_email: str | None
     abandonment_reason: str | None
@@ -252,7 +252,7 @@ class _OrderRow(Base):
         default=OrderStatus.IN_PROGRESS,
     )
     pickup_number: Mapped[int] = mapped_column(BigInteger)
-    customer_name: Mapped[str]
+    customer_name: Mapped[str | None]
     customer_phone: Mapped[str | None]
     customer_email: Mapped[str | None]
     promo_code: Mapped[str | None] = mapped_column(ForeignKey("promo_codes.code"))

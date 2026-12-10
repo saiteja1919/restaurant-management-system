@@ -5,8 +5,8 @@
 - Billing starts once the menu and the restaurant ID are set up.
 - The first release covers takeaway orders. A takeaway order belongs to a restaurant and is placed without a table. Dine-in and [subscriptions](subscriptions.md) are separate workflows.
 - Customers can order items from the restaurant's assigned menus. Each [menu item](menus.md) is priced by the selected portion.
-- A takeaway order requires a customer name. A name containing only whitespace is blank. Phone number and email are independently optional.
-- Captains can place and manage orders at restaurants allocated to them, including correcting customer details, adding items, changing quantities, and removing items. Captains can clear the phone number or email. Adding an item requires no comment; removal comments are optional.
+- Customer name, phone number, and email are independently optional on a takeaway order. Empty and whitespace-only values are treated as absent.
+- Captains can place and manage orders at restaurants allocated to them, including adding, editing, or clearing customer details, adding items, changing quantities, and removing items. Adding an item requires no comment. Removal comments are optional.
 - Taxes and service charge are yet to be confirmed.
 
 ## Order lifecycle
@@ -17,7 +17,7 @@ Placing a takeaway order saves it and its items in the database with status `in_
 
 | Table | Columns | Constraints |
 | --- | --- | --- |
-| `orders` | `id`, `restaurant_id`, `type`, `status`, `pickup_number`, `customer_name`, `customer_phone`, `customer_email`, `promo_code`, `abandonment_reason`, `created_at` | `id` is the primary key. `restaurant_id` references `restaurants.id`. `type` is `takeaway` in the first release. The status must be `in_progress`, `abandoned`, or `checked_out`. The API returns the stored status. The customer name is required. Phone and email are nullable. The optional `promo_code` references `promo_codes.code`. The pair `(restaurant_id, pickup_number)` is unique. |
+| `orders` | `id`, `restaurant_id`, `type`, `status`, `pickup_number`, `customer_name`, `customer_phone`, `customer_email`, `promo_code`, `abandonment_reason`, `created_at` | `id` is the primary key. `restaurant_id` references `restaurants.id`. `type` is `takeaway` in the first release. The status must be `in_progress`, `abandoned`, or `checked_out`. The API returns the stored status. Customer name, phone, and email are nullable. The API returns `null` for absent customer details. The optional `promo_code` references `promo_codes.code`. The pair `(restaurant_id, pickup_number)` is unique. |
 | `order_items` | `id`, `order_id`, `menu_item_id`, `portion`, `quantity`, `unit_price_paise`, `comment`, `removed`, `removal_comment` | `id` is the primary key. `order_id` references `orders.id` and `menu_item_id` references `menu_items.id`. Quantity is positive. The unit price records the menu price in whole paise when the line was added. Comments on additions and removals are nullable. Removed lines are kept so their comments are preserved. |
 | `restaurant_pickup_counters` | `restaurant_id`, `last_pickup_number` | `restaurant_id` is the primary key and references `restaurants.id`. The counter and new order are saved in the same transaction. |
 
@@ -31,10 +31,10 @@ The order ID is unique across the database. Each restaurant location issues its 
 
 | Endpoint | Behavior |
 | --- | --- |
-| `POST /restaurants/{restaurant_id}/orders` | Save a takeaway order with a customer name and one or more lines. Each line supplies `menu_item_id`, `portion`, and `quantity`. Returns `201` with the order and its pickup number. |
+| `POST /restaurants/{restaurant_id}/orders` | Save a takeaway order with one or more lines and optional customer details. Each line supplies `menu_item_id`, `portion`, and `quantity`. Returns `201` with the order ID and pickup number. |
 | `GET /restaurants/{restaurant_id}/orders/{pickup_number}` | View the saved order at the selected restaurant location by its pickup number. Returns `404` if that location has no order with the number. |
-| `GET /orders/{order_id}` | Retrieve the saved order by its internal order ID, including its status and current items. |
-| `PATCH /orders/{order_id}` | Update the supplied `customer_name`, `customer_phone`, or `customer_email` fields on an in-progress order. Use `null` to clear a phone number or email. Returns `204` with an empty body. |
+| `GET /orders/{order_id}` | Retrieve the saved order by its primary key, including its status and current items. The frontend can use the `id` returned by order creation or pickup lookup. |
+| `PATCH /orders/{order_id}` | Update the supplied `customer_name`, `customer_phone`, or `customer_email` fields on an in-progress order. Use `null` or blank text to clear a field. Omitted fields keep their saved values. Returns `204` with an empty body. |
 | `POST /orders/{order_id}/items` | Add a line to an in-progress order. Accepts an optional `comment`. Returns `201` with the new line. |
 | `PATCH /orders/{order_id}/items/{line_id}` | Set the saved line's `quantity` to a positive integer. Returns `200` with the updated line and its saved unit price. |
 | `POST /orders/{order_id}/items/{line_id}/remove` | Remove a line from an in-progress order. Accepts an optional body with `comment`. Returns `204`. |
