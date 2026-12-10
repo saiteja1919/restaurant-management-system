@@ -15,4 +15,5 @@ markers = [
     "takeaway_abandonment_reason: Required reason for abandoning a takeaway order",
     "takeaway_quantity: Direct quantity changes on saved takeaway orders",
     "takeaway_checkout: Takeaway bill finalization",
+    "takeaway_payment: Takeaway promo codes and payment recording",
 ]

@@ -11,13 +11,13 @@
 
 ## Order lifecycle
 
-Placing a takeaway order saves it and its items in the database with status `in_progress`. Captains can edit customer details and items while the order is in progress. Captains must give a nonblank reason to mark an order `abandoned` before checkout and can revise the reason afterward. The abandoned order keeps its items, order ID, and pickup token for reference. Finalizing the bill changes the order status to `checked_out`. Only in-progress orders can block a menu price change. See [checkout and payment](checkout-and-payment.md) for bill finalization.
+Placing a takeaway order saves it and its items in the database with status `in_progress`. Captains can edit customer details, items, and the promo code while the order is in progress. Captains must give a nonblank reason to mark an order `abandoned` before checkout and can revise the reason afterward. The abandoned order keeps its items, order ID, and pickup token for reference. Finalizing the bill changes the order status to `checked_out` and locks order and promo edits. Only in-progress orders can block a menu price change. See [checkout and payment](checkout-and-payment.md) for bill finalization.
 
 ## Data model
 
 | Table | Columns | Constraints |
 | --- | --- | --- |
-| `orders` | `id`, `restaurant_id`, `type`, `status`, `pickup_number`, `customer_name`, `customer_phone`, `customer_email`, `abandonment_reason`, `created_at` | `id` is the primary key. `restaurant_id` references `restaurants.id`. `type` is `takeaway` in the first release. The status must be `in_progress`, `abandoned`, or `checked_out`. The API returns the stored status. The customer name is required. Phone and email are nullable. The pair `(restaurant_id, pickup_number)` is unique. |
+| `orders` | `id`, `restaurant_id`, `type`, `status`, `pickup_number`, `customer_name`, `customer_phone`, `customer_email`, `promo_code`, `abandonment_reason`, `created_at` | `id` is the primary key. `restaurant_id` references `restaurants.id`. `type` is `takeaway` in the first release. The status must be `in_progress`, `abandoned`, or `checked_out`. The API returns the stored status. The customer name is required. Phone and email are nullable. The optional `promo_code` references `promo_codes.code`. The pair `(restaurant_id, pickup_number)` is unique. |
 | `order_items` | `id`, `order_id`, `menu_item_id`, `portion`, `quantity`, `unit_price_paise`, `comment`, `removed`, `removal_comment` | `id` is the primary key. `order_id` references `orders.id` and `menu_item_id` references `menu_items.id`. Quantity is positive. The unit price records the menu price in whole paise when the line was added. Comments on additions and removals are nullable. Removed lines are kept so their comments are preserved. |
 | `restaurant_pickup_counters` | `restaurant_id`, `last_pickup_number` | `restaurant_id` is the primary key and references `restaurants.id`. The counter and new order are saved in the same transaction. |
 
@@ -39,7 +39,8 @@ The order ID is unique across the database. Each restaurant location issues its 
 | `PATCH /orders/{order_id}/items/{line_id}` | Set the saved line's `quantity` to a positive integer. Returns `200` with the updated line and its saved unit price. |
 | `POST /orders/{order_id}/items/{line_id}/remove` | Remove a line from an in-progress order. Accepts an optional body with `comment`. Returns `204`. |
 | `POST /orders/{order_id}/abandon` | Mark an in-progress order abandoned or replace the reason on an already-abandoned order. Requires a nonblank `reason` and returns `204`. Order lookups return the latest saved `abandonment_reason`. |
-| `POST /orders/{order_id}/checkout` | Finalize the bill and return it with `200`. Requires `order_total` as a decimal rupee string. A retry with the same total returns the saved bill. |
+| `PUT /orders/{order_id}/promo-code` | Apply, replace, or remove a promo code on an in-progress order. Returns a preview of the discount and amount due. |
+| `POST /orders/{order_id}/checkout` | Finalize the bill and its promo discount. Requires the pre-discount `order_total` and, when a promo is applied, `amount_due`. A retry with matching amounts returns the saved bill. |
 
 Order line responses show `unit_price` as a decimal rupee string with two decimal places. Unknown restaurants, orders, or order lines return `404`. An unavailable menu item or portion returns `422`. Customer-detail and item edits on an abandoned or checked-out order return `409`. Abandoning a checked-out order returns `409`.
 

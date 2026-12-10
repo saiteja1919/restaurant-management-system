@@ -2,13 +2,23 @@
 
 ## Takeaway bill finalization
 
-`POST /orders/{order_id}/checkout` requires `order_total` as a nonnegative rupee string with up to two decimal places. The backend multiplies each active item's quantity by its saved unit price and adds the results. When the submitted amount matches, checkout saves the bill total in `order_bills` and sets the order to `checked_out` in the same transaction. The response returns `200` with `order_id`, billed `items`, and `total` as a rupee string with two decimal places.
+`POST /orders/{order_id}/checkout` requires the pre-discount `order_total`. Clients also send the `amount_due` shown after applying a promo code. An order without a promo can be checked out with `order_total` alone. Both amounts use nonnegative rupee strings with up to two decimal places.
 
-Checkout fixes the order's active items. A retry with an amount that matches the finalized total returns the existing bill. An abandoned order, an order with no active items, or a mismatched amount returns `409`. A missing or invalid amount returns `422`.
+The backend calculates the subtotal from saved unit prices and quantities and applies the current promo to determine the amount due. For a ₹199.00 subtotal and ₹50.00 discount, the client sends `{"order_total": "199.00", "amount_due": "149.00"}`. When the submitted amounts match, checkout saves `total`, `discount`, and `amount_due` on the `order_bills` row and sets the order to `checked_out` in the same transaction.
 
-## Requirements
+The `200` response includes `order_id`, billed `items`, the pre-discount `total`, `promo_code`, `discount`, `amount_due`, and `settled`. Monetary values use two decimal places. `settled` reports whether the bill was settled automatically at checkout because the amount due was zero. In that case, checkout completes without a payment request or record.
 
-- Checkout supports split payment across card, UPI, and cash.
-- Payments are only logged; there is no payment gateway integration.
-- A promo code can be applied at checkout (see promo-codes.md).
-- Taxes and service charge are yet to be confirmed.
+Checkout locks the order details, active items, and promo code. A retry with matching amounts returns the original bill. A subtotal or amount due that differs from the backend calculation returns `409`. An abandoned order or an order with no active items also returns `409`. Missing required amounts or invalid amount strings return `422`.
+
+## Takeaway payment recording
+
+`POST /orders/{order_id}/payment` records one payment for a finalized bill with a balance due. It requires a `method` of `card`, `upi`, or `cash` and a positive `amount` as a rupee string with up to two decimal places. The amount must equal the amount due saved at checkout.
+
+A successful request returns `200` with the saved payment record, for example `{"order_id": 42, "method": "upi", "amount": "149.00"}`. A retry with the same method and amount returns that record. An unfinalized bill, a payment amount that differs from the amount due, or a conflicting second payment returns `409`. Missing or invalid fields return `422`.
+
+The saved payment settles the bill. The order keeps its `checked_out` status. Staff record money already collected through the chosen method.
+
+## Deferred decisions
+
+- Split payments.
+- Taxes and service charges.

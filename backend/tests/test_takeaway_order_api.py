@@ -405,8 +405,15 @@ def verify_item_update_stayed_with_its_order(client, order, second_central_order
 
 
 @when(parsers.parse('captains check out the order with total "{total}"'), target_fixture="checkout")
-def check_out(client, order, total):
-    return client.post(f"/orders/{order['id']}/checkout", json={"order_total": total})
+@when(
+    parsers.parse('captains check out the order with subtotal "{total}" and amount due "{amount_due}"'),
+    target_fixture="checkout",
+)
+def check_out(client, order, total, amount_due=None):
+    amounts = {"order_total": total}
+    if amount_due is not None:
+        amounts["amount_due"] = amount_due
+    return client.post(f"/orders/{order['id']}/checkout", json=amounts)
 
 
 @when("captains check out without an order total", target_fixture="checkout")
@@ -479,17 +486,19 @@ def verify_stored_checkout_status(saved_database, order):
 def verify_checked_out_order_is_closed(client, order, sandwich, checkout):
     path = f"/orders/{order['id']}"
     line_id = checkout.json()["items"][0]["id"]
+    customer = client.patch(path, json={"customer_name": "Ravi Shah"})
     add = client.post(f"{path}/items", json=order_line(sandwich["id"]))
     change = client.patch(f"{path}/items/{line_id}", json={"quantity": 2})
     remove = client.post(f"{path}/items/{line_id}/remove")
     abandon = client.post(f"{path}/abandon", json={"reason": "Customer left"})
-    for response in (add, change, remove, abandon):
+    for response in (customer, add, change, remove, abandon):
         assert response.status_code == 409, response.text
 
 
 @then(parsers.parse('retrying checkout with total "{total}" returns the original bill'))
-def verify_checkout_retry(client, order, checkout, total):
-    retry = check_out(client, order, total)
+@then(parsers.parse('retrying checkout with subtotal "{total}" and amount due "{amount_due}" returns the original bill'))
+def verify_checkout_retry(client, order, checkout, total, amount_due=None):
+    retry = check_out(client, order, total, amount_due)
     assert retry.status_code == 200, retry.text
     assert retry.json() == checkout.json()
 
@@ -502,6 +511,100 @@ def verify_checkout_conflict(checkout):
 @then("the checkout request is rejected as invalid")
 def verify_invalid_checkout(checkout):
     assert checkout.status_code == 422, checkout.text
+
+
+@given(parsers.parse("Central has a finalized takeaway bill for ₹{total}"), target_fixture="order")
+def place_finalized_order(client, restaurant_menu, sandwich, total):
+    order = place_in_progress_order(client, restaurant_menu, sandwich)
+    verify_bill_total(check_out(client, order, total), order, total)
+    return order
+
+
+@when(
+    parsers.parse('an admin tries to register promo code "{code}" for a ₹{discount} discount'),
+    target_fixture="promo_registration",
+)
+def submit_promo_registration(client, code, discount):
+    return client.post("/promo-codes", json={"code": code, "discount": discount})
+
+
+@given(parsers.parse('an admin registered promo code "{code}" for a ₹{discount} discount'))
+def register_promo_code(client, code, discount):
+    response = submit_promo_registration(client, code, discount)
+    assert response.status_code == 201, response.text
+
+
+@then(parsers.parse("the promo registration is rejected with status {status:d}"))
+def verify_promo_registration_rejected(promo_registration, status):
+    assert promo_registration.status_code == status, promo_registration.text
+
+
+@when(parsers.parse("captains set the promo code to {code}"), target_fixture="promo_update")
+def set_promo_code(client, order, code):
+    return client.put(f"/orders/{order['id']}/promo-code", json={"code": json.loads(code)})
+
+
+@given(parsers.parse("captains have applied the promo code {code}"))
+def apply_existing_promo_code(client, order, code):
+    response = set_promo_code(client, order, code)
+    assert response.status_code == 200, response.text
+
+
+@then(parsers.parse("the order subtotal is ₹{total} with ₹{discount} off and ₹{due} due"))
+def verify_promo_preview(promo_update, total, discount, due):
+    assert promo_update.status_code == 200, promo_update.text
+    preview = promo_update.json()
+    assert (preview["total"], preview["discount"], preview["amount_due"]) == (total, discount, due)
+
+
+@then(parsers.parse("the finalized bill shows promo {code} with ₹{discount} off and ₹{due} due"))
+def verify_finalized_discount(checkout, code, discount, due):
+    assert checkout.status_code == 200, checkout.text
+    bill = checkout.json()
+    assert (bill["promo_code"], bill["discount"], bill["amount_due"]) == (json.loads(code), discount, due)
+
+
+@then("the bill is settled without a payment record")
+def verify_bill_settled_without_payment(checkout, order, saved_database):
+    assert checkout.json().get("settled") is True, checkout.text
+    payments = saved_database.execute("SELECT COUNT(*) FROM order_payments WHERE order_id = ?", (order["id"],))
+    assert payments.fetchone() == (0,)
+
+
+@then(parsers.parse("the promo request is rejected with status {status:d}"))
+def verify_promo_rejected(promo_update, status):
+    assert promo_update.status_code == status, promo_update.text
+
+
+@when("captains submit this payment", target_fixture="payment")
+def submit_payment(client, order, docstring):
+    return client.post(f"/orders/{order['id']}/payment", json=json.loads(docstring))
+
+
+@when(parsers.parse('captains record a "{method}" payment of ₹{amount}'), target_fixture="payment")
+def record_payment(client, order, method, amount):
+    return client.post(f"/orders/{order['id']}/payment", json={"method": method, "amount": amount})
+
+
+@then(parsers.parse('the payment response records "{method}" for ₹{amount}'))
+def verify_payment(payment, order, method, amount):
+    assert payment.status_code == 200, payment.text
+    assert payment.json() == {"order_id": order["id"], "method": method, "amount": amount}
+
+
+@then("retrying the payment returns the same record without saving a duplicate")
+def verify_payment_retry(client, order, payment, saved_database):
+    record = payment.json()
+    retry = record_payment(client, order, record["method"], record["amount"])
+    assert retry.status_code == 200, retry.text
+    assert retry.json() == record
+    rows = saved_database.execute("SELECT COUNT(*) FROM order_payments WHERE order_id = ?", (order["id"],))
+    assert rows.fetchone() == (1,)
+
+
+@then(parsers.parse("the payment request is rejected with status {status:d}"))
+def verify_payment_rejected(payment, status):
+    assert payment.status_code == status, payment.text
 
 
 @pytest.mark.takeaway_checkout

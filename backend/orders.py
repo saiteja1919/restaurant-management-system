@@ -5,6 +5,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -26,6 +27,7 @@ from sqlalchemy import (
     func,
     select,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, joinedload, mapped_column, relationship
 from typing_extensions import TypedDict
 
@@ -40,6 +42,12 @@ class OrderStatus(StrEnum):
     IN_PROGRESS = "in_progress"
     ABANDONED = "abandoned"
     CHECKED_OUT = "checked_out"
+
+
+class PaymentMethod(StrEnum):
+    CARD = "card"
+    UPI = "upi"
+    CASH = "cash"
 
 
 _NonblankText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -101,20 +109,65 @@ class TakeawayOrderInput(BaseModel):
     items: Annotated[list[OrderItemInput], Field(min_length=1)]
 
 
-class OrderCheckoutInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+def _normalize_rupees(value: str) -> str:
+    rupees, _, paise = value.partition(".")
+    return f"{rupees.lstrip('0') or '0'}.{paise.ljust(2, '0')}"
 
-    order_total: Annotated[str, StringConstraints(strict=True, pattern=r"^[0-9]+(?:\.[0-9]{1,2})?$")]
 
-    @field_validator("order_total")
-    @classmethod
-    def normalize_order_total(cls, value: str) -> str:
-        rupees, _, paise = value.partition(".")
-        return f"{rupees.lstrip('0') or '0'}.{paise.ljust(2, '0')}"
+_RupeeAmount = Annotated[
+    str,
+    StringConstraints(strict=True, pattern=r"^[0-9]+(?:\.[0-9]{1,2})?$"),
+    AfterValidator(_normalize_rupees),
+]
+
+
+def _rupees_to_paise(amount: str) -> int:
+    return int(amount.replace(".", ""))
 
 
 def _format_rupees(paise: int) -> str:
     return f"{paise // 100}.{paise % 100:02d}"
+
+
+class OrderCheckoutInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    order_total: _RupeeAmount
+    amount_due: _RupeeAmount | None = None
+
+
+class PromoCodeInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: _NonblankText
+    discount: _RupeeAmount
+
+    @field_validator("discount")
+    @classmethod
+    def validate_discount(cls, discount: str) -> str:
+        if not 0 < _rupees_to_paise(discount) <= SQLITE_INTEGER_MAX:
+            raise ValueError("Discount must be positive and within the supported rupee range")
+        return discount
+
+
+class BillPromoUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: _NonblankText | None
+
+
+class OrderPaymentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    method: PaymentMethod
+    amount: _RupeeAmount
+
+    @field_validator("amount")
+    @classmethod
+    def validate_amount(cls, amount: str) -> str:
+        if amount == "0.00":
+            raise ValueError("Payment amount must be positive")
+        return amount
 
 
 class OrderItem(BaseModel):
@@ -159,6 +212,25 @@ class OrderBill(BaseModel):
     order_id: int
     total: str
     items: list[OrderItem]
+    promo_code: str | None
+    discount: str
+    amount_due: str
+    settled: bool
+
+
+class BillAmounts(BaseModel):
+    code: str | None
+    total: str
+    discount: str
+    amount_due: str
+
+
+class OrderPayment(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    order_id: int
+    method: PaymentMethod
+    amount: str
 
 
 class _OrderRow(Base):
@@ -183,6 +255,7 @@ class _OrderRow(Base):
     customer_name: Mapped[str]
     customer_phone: Mapped[str | None]
     customer_email: Mapped[str | None]
+    promo_code: Mapped[str | None] = mapped_column(ForeignKey("promo_codes.code"))
     abandonment_reason: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     items: Mapped[list[_OrderItemRow]] = relationship(order_by="_OrderItemRow.id")
@@ -194,6 +267,32 @@ class _OrderBillRow(Base):
 
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), primary_key=True)
     total: Mapped[str]
+    discount: Mapped[str]
+    amount_due: Mapped[str]
+
+
+class _PromoCodeRow(Base):
+    __tablename__ = "promo_codes"
+
+    code: Mapped[str] = mapped_column(primary_key=True)
+    discount_paise: Mapped[int] = mapped_column(BigInteger)
+
+
+class _OrderPaymentRow(Base):
+    __tablename__ = "order_payments"
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("order_bills.order_id"), primary_key=True)
+    method: Mapped[PaymentMethod] = mapped_column(
+        DatabaseEnum(
+            PaymentMethod,
+            values_callable=lambda methods: [method.value for method in methods],
+            name="ck_order_payments_method",
+            native_enum=False,
+            create_constraint=True,
+            validate_strings=True,
+        )
+    )
+    amount: Mapped[str]
 
 
 class _OrderItemRow(Base):
@@ -226,6 +325,14 @@ class OrderResourceNotFound(LookupError):
 
 
 class InvalidOrderItem(ValueError):
+    pass
+
+
+class InvalidPromoCode(ValueError):
+    pass
+
+
+class InvalidCheckout(ValueError):
     pass
 
 
@@ -401,7 +508,7 @@ class OrderRepository:
             order.status = OrderStatus.ABANDONED
             order.abandonment_reason = reason
 
-    def checkout_order(self, order_id: int, order_total: str) -> OrderBill:
+    def checkout_order(self, order_id: int, order_total: str, amount_due: str | None = None) -> OrderBill:
         with Session(self._engine) as session, session.begin():
             order = self._lock_order(session, order_id)
             if order.status not in (OrderStatus.IN_PROGRESS, OrderStatus.CHECKED_OUT):
@@ -412,19 +519,81 @@ class OrderRepository:
             if first_checkout:
                 if not items:
                     raise OrderConflict("Order has no items to check out")
-                total_paise = sum(item.unit_price * item.quantity for item in items)
-                total = _format_rupees(total_paise)
+                promo = session.get(_PromoCodeRow, order.promo_code) if order.promo_code is not None else None
+                amounts = self._bill_amounts(order, promo)
+                bill = _OrderBillRow(total=amounts.total, discount=amounts.discount, amount_due=amounts.amount_due)
             else:
                 bill = order.bill
                 if bill is None:
                     raise OrderConflict("Order has no finalized bill")
-                total = bill.total
 
-            if order_total != total:
-                raise OrderConflict(f"Submitted order total does not match the order total of {total}")
+            if order_total != bill.total:
+                raise OrderConflict(f"Submitted order total does not match the order total of {bill.total}")
+            if amount_due is None and order.promo_code is not None:
+                raise InvalidCheckout("amount_due is required when a promo code is applied")
+            if amount_due is not None and amount_due != bill.amount_due:
+                raise OrderConflict(f"Submitted amount due does not match the amount due of {bill.amount_due}")
 
             if first_checkout:
-                order.bill = _OrderBillRow(total=total)
+                order.bill = bill
                 order.status = OrderStatus.CHECKED_OUT
 
-            return OrderBill(order_id=order.id, total=total, items=items)
+            return OrderBill(
+                order_id=order.id,
+                total=bill.total,
+                items=items,
+                promo_code=order.promo_code,
+                discount=bill.discount,
+                amount_due=bill.amount_due,
+                settled=bill.amount_due == "0.00",
+            )
+
+    def create_promo_code(self, promo: PromoCodeInput) -> PromoCodeInput:
+        try:
+            with Session(self._engine) as session, session.begin():
+                session.add(_PromoCodeRow(code=promo.code, discount_paise=_rupees_to_paise(promo.discount)))
+        except IntegrityError as error:
+            raise OrderConflict("Promo code already exists") from error
+        return promo
+
+    @staticmethod
+    def _bill_amounts(order: _OrderRow, promo: _PromoCodeRow | None) -> BillAmounts:
+        total_paise = sum(item.unit_price_paise * item.quantity for item in order.items if not item.removed)
+        discount_paise = min(total_paise, promo.discount_paise) if promo is not None else 0
+        return BillAmounts(
+            code=promo.code if promo is not None else None,
+            total=_format_rupees(total_paise),
+            discount=_format_rupees(discount_paise),
+            amount_due=_format_rupees(total_paise - discount_paise),
+        )
+
+    def set_bill_promo(self, order_id: int, code: str | None) -> BillAmounts:
+        with Session(self._engine) as session, session.begin():
+            order = self._lock_in_progress_order(session, order_id)
+
+            promo = session.get(_PromoCodeRow, code) if code is not None else None
+            if code is not None and promo is None:
+                raise InvalidPromoCode("Unknown promo code")
+
+            order.promo_code = code
+            return self._bill_amounts(order, promo)
+
+    def record_payment(self, order_id: int, payment: OrderPaymentInput) -> OrderPayment:
+        with Session(self._engine) as session, session.begin():
+            order = self._lock_order(session, order_id)
+            if order.status != OrderStatus.CHECKED_OUT or order.bill is None:
+                raise OrderConflict("Order has no finalized bill")
+            bill = order.bill
+
+            saved = session.get(_OrderPaymentRow, order_id)
+            if saved is not None:
+                if (saved.method, saved.amount) != (payment.method, payment.amount):
+                    raise OrderConflict("A different payment is already recorded for this bill")
+                return OrderPayment.model_validate(saved)
+
+            if payment.amount != bill.amount_due:
+                raise OrderConflict(f"Submitted amount does not match the amount due of {bill.amount_due}")
+
+            saved = _OrderPaymentRow(order_id=order_id, method=payment.method, amount=payment.amount)
+            session.add(saved)
+            return OrderPayment.model_validate(saved)

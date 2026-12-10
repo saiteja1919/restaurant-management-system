@@ -4,8 +4,6 @@ A restaurant management system for owners and restaurant staff, covering order t
 
 ## Implementation progress
 
-The next backend milestone is **recording payments for finalized takeaway bills**. [Checkout and payment spec](features/checkout-and-payment.md)
-
 The next frontend task is to **connect takeaway order entry to the existing API**. [Orders spec](features/orders.md#fastapi-endpoints)
 
 | Feature | Status |
@@ -16,9 +14,9 @@ The next frontend task is to **connect takeaway order entry to the existing API*
 | [Menu item CSV import and export](frontend/README.md#bulk-menu-items-csv) | Frontend supports CSV import and export. The backend saves imported items in a single batch. |
 | [Takeaway orders](features/orders.md) | Backend implemented for placement, pickup lookup by location, item and customer detail edits, and abandonment with a reason. Frontend integration is pending. |
 | [Dine-in orders](features/orders.md) | Deferred. |
-| [Checkout](features/checkout-and-payment.md) | Backend implemented for finalizing takeaway bills. |
-| [Payment recording](features/checkout-and-payment.md) | Planned after checkout. Record split payments across card, UPI, and cash. |
-| [Promo codes](features/promo-codes.md) | Planned for checkout |
+| [Checkout](features/checkout-and-payment.md) | Backend finalizes takeaway bills and settles zero balances automatically. |
+| [Payment recording](features/checkout-and-payment.md) | Backend records one card, UPI, or cash payment per finalized takeaway bill. Split payments are deferred. |
+| [Promo codes](features/promo-codes.md) | Backend supports one flat discount code per in-progress takeaway order. Checkout locks the code and discount. |
 | [Meal subscriptions](features/subscriptions.md) | Planned. Monthly billing and payment. |
 | [Expenses](features/expenses.md) | Planned. Can be developed independently of checkout. |
 

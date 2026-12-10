@@ -237,3 +237,199 @@ Feature: Place and edit takeaway orders
     Given Central has an in-progress takeaway order for two Half paneer sandwiches
     When captains check out the order with total "199.001"
     Then the checkout request is rejected as invalid
+
+  @takeaway_payment
+  Scenario Outline: Settle a finalized takeaway bill with one payment method
+    Given Central has a finalized takeaway bill for ₹199.00
+    When captains record a "<method>" payment of ₹199.00
+    Then the payment response records "<method>" for ₹199.00
+    And retrying the payment returns the same record without saving a duplicate
+
+    Examples:
+      | method |
+      | card   |
+      | upi    |
+      | cash   |
+
+  @takeaway_payment
+  Scenario: Keep the original discount when a duplicate promo code is rejected
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    And an admin registered promo code "LUNCH50" for a ₹50.00 discount
+    When an admin tries to register promo code "LUNCH50" for a ₹25.00 discount
+    Then the promo registration is rejected with status 409
+    When captains set the promo code to "LUNCH50"
+    Then the order subtotal is ₹199.00 with ₹50.00 off and ₹149.00 due
+
+  @takeaway_payment
+  Scenario Outline: Reject promo code registration with an invalid discount amount
+    When an admin tries to register promo code "LUNCH" for a ₹<discount> discount
+    Then the promo registration is rejected with status 422
+
+    Examples:
+      | discount             |
+      | 0.00                 |
+      | 92233720368547758.08 |
+
+  @takeaway_payment
+  Scenario: Finalize an order with its selected promo and collect the discounted amount
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    And an admin registered promo code "LUNCH50" for a ₹50.00 discount
+    When captains set the promo code to "LUNCH50"
+    Then the order subtotal is ₹199.00 with ₹50.00 off and ₹149.00 due
+    When captains check out the order with subtotal "199.00" and amount due "149.00"
+    Then the finalized bill shows promo "LUNCH50" with ₹50.00 off and ₹149.00 due
+    When captains record a "upi" payment of ₹149.00
+    Then the payment response records "upi" for ₹149.00
+
+  @takeaway_payment
+  Scenario: Keep the active discount when a replacement code is unknown
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    And an admin registered promo code "LUNCH50" for a ₹50.00 discount
+    And captains have applied the promo code "LUNCH50"
+    When captains set the promo code to "UNKNOWN"
+    Then the promo request is rejected with status 422
+    When captains check out the order with subtotal "199.00" and amount due "149.00"
+    Then the finalized bill shows promo "LUNCH50" with ₹50.00 off and ₹149.00 due
+
+  @takeaway_payment
+  Scenario Outline: Lock the order and its selected promo at checkout
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    And an admin registered promo code "LUNCH50" for a ₹50.00 discount
+    And an admin registered promo code "LUNCH25" for a ₹25.00 discount
+    And captains have applied the promo code "LUNCH50"
+    When captains check out the order with subtotal "199.00" and amount due "149.00"
+    Then the bill totals ₹199.00
+    And captains cannot change or abandon the checked-out order
+    When captains set the promo code to <code>
+    Then the promo request is rejected with status 409
+    And retrying checkout with subtotal "199.00" and amount due "149.00" returns the original bill
+
+    Examples:
+      | code      |
+      | null      |
+      | "LUNCH25" |
+
+  @takeaway_payment
+  Scenario: Reject applying the first promo after checkout
+    Given Central has a finalized takeaway bill for ₹199.00
+    And an admin registered promo code "LUNCH50" for a ₹50.00 discount
+    When captains set the promo code to "LUNCH50"
+    Then the promo request is rejected with status 409
+
+  @takeaway_payment
+  Scenario Outline: Change the active promo code on an in-progress order
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    And an admin registered promo code "LUNCH50" for a ₹50.00 discount
+    And an admin registered promo code "LUNCH25" for a ₹25.00 discount
+    And captains have applied the promo code "LUNCH50"
+    When captains set the promo code to <code>
+    Then the order subtotal is ₹199.00 with ₹<discount> off and ₹<due> due
+
+    Examples:
+      | code      | discount | due    |
+      | "LUNCH25" | 25.00    | 174.00 |
+      | null      | 0.00     | 199.00 |
+
+  @takeaway_payment
+  Scenario: Reapply a promo code after removing it
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    And an admin registered promo code "LUNCH50" for a ₹50.00 discount
+    And captains have applied the promo code "LUNCH50"
+    When captains set the promo code to null
+    Then the order subtotal is ₹199.00 with ₹0.00 off and ₹199.00 due
+    When captains set the promo code to "LUNCH50"
+    Then the order subtotal is ₹199.00 with ₹50.00 off and ₹149.00 due
+
+  @takeaway_payment
+  Scenario: Keep the full amount due when an invalid code is submitted after removal
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    And an admin registered promo code "LUNCH50" for a ₹50.00 discount
+    And captains have applied the promo code "LUNCH50"
+    When captains set the promo code to null
+    Then the order subtotal is ₹199.00 with ₹0.00 off and ₹199.00 due
+    When captains set the promo code to "UNKNOWN"
+    Then the promo request is rejected with status 422
+    When captains check out the order with total "199.00"
+    Then the finalized bill shows promo null with ₹0.00 off and ₹199.00 due
+
+  @takeaway_payment
+  Scenario: Finalize the amount due after items change on a discounted order
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    And an admin registered promo code "LUNCH199" for a ₹199.00 discount
+    When captains set the promo code to "LUNCH199"
+    Then the order subtotal is ₹199.00 with ₹199.00 off and ₹0.00 due
+    When captains change the Half paneer sandwich quantity to 3
+    And captains check out the order with subtotal "298.50" and amount due "99.50"
+    Then the finalized bill shows promo "LUNCH199" with ₹199.00 off and ₹99.50 due
+    When captains record a "cash" payment of ₹99.50
+    Then the payment response records "cash" for ₹99.50
+
+  @takeaway_payment
+  Scenario: Settle a fully discounted bill at checkout without recording a payment
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    And an admin registered promo code "LUNCH199" for a ₹199.00 discount
+    When captains set the promo code to "LUNCH199"
+    Then the order subtotal is ₹199.00 with ₹199.00 off and ₹0.00 due
+    When captains check out the order with subtotal "199.00" and amount due "0.00"
+    Then the finalized bill shows promo "LUNCH199" with ₹199.00 off and ₹0.00 due
+    And the bill is settled without a payment record
+    And retrying checkout with subtotal "199.00" and amount due "0.00" returns the original bill
+
+  @takeaway_checkout
+  Scenario: Reject a stale amount due after the promo changes
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    And an admin registered promo code "LUNCH50" for a ₹50.00 discount
+    And an admin registered promo code "LUNCH25" for a ₹25.00 discount
+    And captains have applied the promo code "LUNCH50"
+    When captains set the promo code to "LUNCH25"
+    Then the order subtotal is ₹199.00 with ₹25.00 off and ₹174.00 due
+    When captains check out the order with subtotal "199.00" and amount due "149.00"
+    Then checkout is rejected
+    When captains check out the order with subtotal "199.00" and amount due "174.00"
+    Then the finalized bill shows promo "LUNCH25" with ₹25.00 off and ₹174.00 due
+
+  @takeaway_checkout
+  Scenario: Require the amount due when an order has a promo code
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    And an admin registered promo code "LUNCH50" for a ₹50.00 discount
+    And captains have applied the promo code "LUNCH50"
+    When captains check out the order with total "199.00"
+    Then the checkout request is rejected as invalid
+    When captains view the saved order at Central by its pickup number
+    Then the viewed order belongs to Central and is an in-progress takeaway order
+
+  @takeaway_payment
+  Scenario Outline: Reject a payment that cannot settle the finalized bill
+    Given Central has a finalized takeaway bill for ₹199.00
+    When captains submit this payment
+      """
+      <payment>
+      """
+    Then the payment request is rejected with status <status>
+    When captains record a "cash" payment of ₹199.00
+    Then the payment response records "cash" for ₹199.00
+
+    Examples:
+      | payment                                         | status |
+      | {"method": "cash", "amount": "198.99"}          | 409    |
+      | {"method": "cash", "amount": "199.01"}          | 409    |
+      | {"method": "cash", "amount": "0.00"}            | 422    |
+      | {"method": "cheque", "amount": "199.00"}        | 422    |
+      | {"method": ["cash", "upi"], "amount": "199.00"} | 422    |
+      | {"amount": "199.00"}                            | 422    |
+
+  @takeaway_payment
+  Scenario: Reject a different payment for an already settled bill
+    Given Central has a finalized takeaway bill for ₹199.00
+    When captains record a "cash" payment of ₹199.00
+    Then the payment response records "cash" for ₹199.00
+    When captains record a "upi" payment of ₹199.00
+    Then the payment request is rejected with status 409
+
+  @takeaway_payment
+  Scenario: Reject payment before checkout
+    Given Central has an in-progress takeaway order for two Half paneer sandwiches
+    When captains record a "cash" payment of ₹199.00
+    Then the payment request is rejected with status 409
+    When captains view the saved order at Central by its pickup number
+    Then the viewed order belongs to Central and is an in-progress takeaway order

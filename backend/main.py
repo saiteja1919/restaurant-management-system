@@ -33,7 +33,11 @@ from menus import (
     MenuWithItems,
 )
 from orders import (
+    BillAmounts,
+    BillPromoUpdate,
+    InvalidCheckout,
     InvalidOrderItem,
+    InvalidPromoCode,
     Order,
     OrderAbandonment,
     OrderBill,
@@ -44,8 +48,11 @@ from orders import (
     OrderItemAddition,
     OrderItemQuantityUpdate,
     OrderItemRemoval,
+    OrderPayment,
+    OrderPaymentInput,
     OrderRepository,
     OrderResourceNotFound,
+    PromoCodeInput,
     TakeawayOrderInput,
 )
 from restaurants import Restaurant, RestaurantInput, RestaurantMenuRepository
@@ -315,6 +322,11 @@ def get_order_repository(request: Request) -> OrderRepository:
 Orders = Annotated[OrderRepository, Depends(get_order_repository)]
 
 
+@admin.post("/promo-codes", status_code=status.HTTP_201_CREATED)
+def create_promo_code(promo: PromoCodeInput, repository: Orders) -> PromoCodeInput:
+    return repository.create_promo_code(promo)
+
+
 def require_order_access(order_id: int, repository: Orders, user: CurrentUser) -> None:
     try:
         order = repository.get_order(order_id)
@@ -330,9 +342,11 @@ async def order_resource_not_found(_: Request, error: OrderResourceNotFound) -> 
 
 
 @app.exception_handler(InvalidOrderItem)
-async def invalid_order_item(_: Request, error: InvalidOrderItem) -> JSONResponse:
+@app.exception_handler(InvalidPromoCode)
+@app.exception_handler(InvalidCheckout)
+async def invalid_order_input(_: Request, error: InvalidCheckout | InvalidOrderItem | InvalidPromoCode) -> JSONResponse:
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, content={"detail": str(error)}
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": str(error)}
     )
 
 
@@ -407,7 +421,17 @@ def abandon_order(order_id: int, abandonment: OrderAbandonment, repository: Orde
 
 @app.post("/orders/{order_id}/checkout", dependencies=[Depends(require_order_access)])
 def checkout_order(order_id: int, checkout: OrderCheckoutInput, repository: Orders) -> OrderBill:
-    return repository.checkout_order(order_id, checkout.order_total)
+    return repository.checkout_order(order_id, checkout.order_total, checkout.amount_due)
+
+
+@app.put("/orders/{order_id}/promo-code", dependencies=[Depends(require_order_access)])
+def set_bill_promo(order_id: int, promo: BillPromoUpdate, repository: Orders) -> BillAmounts:
+    return repository.set_bill_promo(order_id, promo.code)
+
+
+@app.post("/orders/{order_id}/payment", dependencies=[Depends(require_order_access)])
+def record_payment(order_id: int, payment: OrderPaymentInput, repository: Orders) -> OrderPayment:
+    return repository.record_payment(order_id, payment)
 
 
 app.include_router(admin)
