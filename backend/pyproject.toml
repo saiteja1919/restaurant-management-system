@@ -16,4 +16,5 @@ markers = [
     "takeaway_quantity: Direct quantity changes on saved takeaway orders",
     "takeaway_checkout: Takeaway bill finalization",
     "takeaway_payment: Takeaway promo codes and payment recording",
+    "dine_in_orders: Table orders and bill settlement",
 ]

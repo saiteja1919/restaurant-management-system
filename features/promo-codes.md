@@ -1,6 +1,6 @@
 # promo-codes.md
 
-## Promo codes on in-progress takeaway orders
+## Promo codes on in-progress takeaway and dine-in orders
 
 An admin can register a code with `POST /promo-codes`, for example `{"code": "LUNCH50", "discount": "50.00"}`. The discount is a positive flat rupee amount. The API returns `201` with the registered code and discount. A duplicate code returns `409`.
 

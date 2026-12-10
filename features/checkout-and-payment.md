@@ -1,6 +1,6 @@
 # checkout-and-payment.md
 
-## Takeaway bill finalization
+## Bill finalization for takeaway and dine-in
 
 `POST /orders/{order_id}/checkout` requires the pre-discount `order_total`. Clients also send the `amount_due` shown after applying a promo code. An order without a promo can be checked out with `order_total` alone. Both amounts use nonnegative rupee strings with up to two decimal places.
 
@@ -10,13 +10,15 @@ The `200` response includes `order_id`, billed `items`, the pre-discount `total`
 
 Checkout locks the order details, active items, and promo code. A retry with matching amounts returns the original bill. A subtotal or amount due that differs from the backend calculation returns `409`. An abandoned order or an order with no active items also returns `409`. Missing required amounts or invalid amount strings return `422`.
 
-## Takeaway payment recording
+## Payment recording for takeaway and dine-in
 
 `POST /orders/{order_id}/payment` records one payment for a finalized bill with a balance due. It requires a `method` of `card`, `upi`, or `cash` and a positive `amount` as a rupee string with up to two decimal places. The amount must equal the amount due saved at checkout.
 
 A successful request returns `200` with the saved payment record, for example `{"order_id": 42, "method": "upi", "amount": "149.00"}`. A retry with the same method and amount returns that record. An unfinalized bill, a payment amount that differs from the amount due, or a conflicting second payment returns `409`. Missing or invalid fields return `422`.
 
 The saved payment settles the bill. The order keeps its `checked_out` status. Staff record money already collected through the chosen method.
+
+For dine-in, a table stays occupied while its checked-out bill is unpaid. Recording payment or finalizing a zero-balance bill releases the table.
 
 ## Deferred decisions
 

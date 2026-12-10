@@ -22,9 +22,12 @@ from sqlalchemy import (
     Engine,
     Enum as DatabaseEnum,
     ForeignKey,
+    Index,
     Select,
     UniqueConstraint,
+    and_,
     func,
+    or_,
     select,
 )
 from sqlalchemy.exc import IntegrityError
@@ -32,7 +35,7 @@ from sqlalchemy.orm import Mapped, Session, joinedload, mapped_column, relations
 from typing_extensions import TypedDict
 
 from database import Base, SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN, lock_sqlite_writer
-from restaurants import RestaurantMenuRepository
+from restaurants import Restaurant, RestaurantMenuRepository
 
 if TYPE_CHECKING:
     from menus import MenuRepository
@@ -100,13 +103,19 @@ class OrderCustomerUpdate(TypedDict, total=False):
     customer_email: _OptionalText
 
 
-class TakeawayOrderInput(BaseModel):
+class OrderInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     customer_name: _OptionalText = None
     customer_phone: _OptionalText = None
     customer_email: _OptionalText = None
     items: Annotated[list[OrderItemInput], Field(min_length=1)]
+
+
+class OrderTableTransfer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    table_number: _PositiveInteger
 
 
 def _normalize_rupees(value: str) -> str:
@@ -190,9 +199,10 @@ class Order(BaseModel):
 
     id: int
     restaurant_id: int
-    type: Literal["takeaway"]
+    type: Literal["takeaway", "dine_in"]
     status: OrderStatus
-    pickup_number: int
+    pickup_number: int | None
+    table_number: int | None
     customer_name: str | None
     customer_phone: str | None
     customer_email: str | None
@@ -235,7 +245,15 @@ class OrderPayment(BaseModel):
 
 class _OrderRow(Base):
     __tablename__ = "orders"
-    __table_args__ = (UniqueConstraint("restaurant_id", "pickup_number"),)
+    __table_args__ = (
+        UniqueConstraint("restaurant_id", "pickup_number"),
+        Index("ix_orders_restaurant_table", "restaurant_id", "table_number"),
+        CheckConstraint(
+            "(type = 'takeaway' AND pickup_number IS NOT NULL AND table_number IS NULL) OR "
+            "(type = 'dine_in' AND pickup_number IS NULL AND table_number IS NOT NULL AND table_number > 0)",
+            name="ck_orders_type_and_lookup",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"))
@@ -251,7 +269,8 @@ class _OrderRow(Base):
         ),
         default=OrderStatus.IN_PROGRESS,
     )
-    pickup_number: Mapped[int] = mapped_column(BigInteger)
+    pickup_number: Mapped[int | None] = mapped_column(BigInteger)
+    table_number: Mapped[int | None] = mapped_column(BigInteger)
     customer_name: Mapped[str | None]
     customer_phone: Mapped[str | None]
     customer_email: Mapped[str | None]
@@ -328,6 +347,10 @@ class InvalidOrderItem(ValueError):
     pass
 
 
+class InvalidTableNumber(ValueError):
+    pass
+
+
 class InvalidPromoCode(ValueError):
     pass
 
@@ -397,18 +420,60 @@ class OrderRepository:
             unit_price_paise=price,
         )
 
-    def place_order(self, restaurant_id: int, order: TakeawayOrderInput) -> Order:
+    @staticmethod
+    def _lock_restaurant(session: Session, restaurant_id: int) -> Restaurant:
+        restaurant = RestaurantMenuRepository.lock_restaurant(session, restaurant_id)
+        if restaurant is None:
+            raise OrderResourceNotFound("Restaurant not found")
+        return restaurant
+
+    @staticmethod
+    def _current_table_order(restaurant_id: int, table_number: int) -> Select[tuple[_OrderRow]]:
+        return (
+            select(_OrderRow)
+            .outerjoin(_OrderBillRow, _OrderBillRow.order_id == _OrderRow.id)
+            .outerjoin(_OrderPaymentRow, _OrderPaymentRow.order_id == _OrderRow.id)
+            .where(
+                _OrderRow.restaurant_id == restaurant_id,
+                _OrderRow.table_number == table_number,
+                or_(
+                    _OrderRow.status == OrderStatus.IN_PROGRESS,
+                    and_(
+                        _OrderRow.status == OrderStatus.CHECKED_OUT,
+                        _OrderBillRow.amount_due != "0.00",
+                        _OrderPaymentRow.order_id.is_(None),
+                    ),
+                ),
+            )
+        )
+
+    def _require_available_table(
+        self, session: Session, restaurant: Restaurant, table_number: int, moving_order_id: int | None = None
+    ) -> None:
+        if not 1 <= table_number <= restaurant.table_count:
+            raise InvalidTableNumber("Table number is outside the restaurant's table count")
+
+        # Creation and transfers both hold the restaurant lock before checking availability.
+        query = self._current_table_order(restaurant.id, table_number).with_only_columns(_OrderRow.id)
+        occupant_id = session.scalar(query)
+        if occupant_id is not None and occupant_id != moving_order_id:
+            raise OrderConflict("Table already has an active order")
+
+    def place_order(self, restaurant_id: int, order: OrderInput, *, table_number: int | None = None) -> Order:
         with Session(self._engine) as session, session.begin():
             lock_sqlite_writer(session)
-            if not RestaurantMenuRepository.lock_restaurant(session, restaurant_id):
-                raise OrderResourceNotFound("Restaurant not found")
+            restaurant = self._lock_restaurant(session, restaurant_id)
+            if table_number is not None:
+                self._require_available_table(session, restaurant, table_number)
 
             item_ids = {item.menu_item_id for item in order.items}
             menu_prices = self._menus.lock_order_prices(session, restaurant_id, item_ids)
             items = [self._make_order_item(item, menu_prices) for item in order.items]
             row = _OrderRow(
                 restaurant_id=restaurant_id,
-                pickup_number=self._next_pickup_number(session, restaurant_id),
+                type="takeaway" if table_number is None else "dine_in",
+                pickup_number=self._next_pickup_number(session, restaurant_id) if table_number is None else None,
+                table_number=table_number,
                 customer_name=order.customer_name,
                 customer_phone=order.customer_phone,
                 customer_email=order.customer_email,
@@ -436,6 +501,11 @@ class OrderRepository:
         )
         return self._load_order(query)
 
+    def get_current_table_order(self, restaurant_id: int, table_number: int) -> Order:
+        if not (1 <= restaurant_id <= SQLITE_INTEGER_MAX and 1 <= table_number <= SQLITE_INTEGER_MAX):
+            raise OrderResourceNotFound("Order not found")
+        return self._load_order(self._current_table_order(restaurant_id, table_number))
+
     def _load_order(self, query: Select[tuple[_OrderRow]]) -> Order:
         query = query.options(joinedload(_OrderRow.items.and_(_OrderItemRow.removed.is_(False))))
         with Session(self._engine) as session:
@@ -462,6 +532,15 @@ class OrderRepository:
             order = self._lock_in_progress_order(session, order_id)
             for field, value in changes.items():
                 setattr(order, field, value)
+
+    def transfer_table(self, order_id: int, table_number: int) -> None:
+        with Session(self._engine) as session, session.begin():
+            order = self._lock_in_progress_order(session, order_id)
+            if order.type != "dine_in":
+                raise OrderConflict("Only dine-in orders can be transferred")
+            restaurant = self._lock_restaurant(session, order.restaurant_id)
+            self._require_available_table(session, restaurant, table_number, moving_order_id=order.id)
+            order.table_number = table_number
 
     def add_item(self, order_id: int, item: OrderItemAddition) -> OrderItem:
         with Session(self._engine) as session, session.begin():

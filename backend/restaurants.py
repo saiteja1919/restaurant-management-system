@@ -81,10 +81,11 @@ class RestaurantMenuRepository:
             return [Restaurant.model_validate(row) for row in rows]
 
     @staticmethod
-    def lock_restaurant(session: Session, restaurant_id: int) -> bool:
+    def lock_restaurant(session: Session, restaurant_id: int) -> Restaurant | None:
         if not SQLITE_INTEGER_MIN <= restaurant_id <= SQLITE_INTEGER_MAX:
-            return False
-        return session.get(_RestaurantRow, restaurant_id, with_for_update=True) is not None
+            return None
+        row = session.get(_RestaurantRow, restaurant_id, with_for_update=True)
+        return Restaurant.model_validate(row) if row is not None else None
 
     def get_restaurant(self, restaurant_id: int) -> Restaurant | None:
         if not SQLITE_INTEGER_MIN <= restaurant_id <= SQLITE_INTEGER_MAX:

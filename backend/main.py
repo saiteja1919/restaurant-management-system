@@ -39,12 +39,14 @@ from orders import (
     InvalidCheckout,
     InvalidOrderItem,
     InvalidPromoCode,
+    InvalidTableNumber,
     Order,
     OrderAbandonment,
     OrderBill,
     OrderCheckoutInput,
     OrderConflict,
     OrderCustomerUpdate,
+    OrderInput,
     OrderItem,
     OrderItemAddition,
     OrderItemQuantityUpdate,
@@ -53,8 +55,8 @@ from orders import (
     OrderPaymentInput,
     OrderRepository,
     OrderResourceNotFound,
+    OrderTableTransfer,
     PromoCodeInput,
-    TakeawayOrderInput,
 )
 from restaurants import Restaurant, RestaurantInput, RestaurantMenuRepository
 from users import (
@@ -369,7 +371,10 @@ async def order_resource_not_found(_: Request, error: OrderResourceNotFound) -> 
 @app.exception_handler(InvalidOrderItem)
 @app.exception_handler(InvalidPromoCode)
 @app.exception_handler(InvalidCheckout)
-async def invalid_order_input(_: Request, error: InvalidCheckout | InvalidOrderItem | InvalidPromoCode) -> JSONResponse:
+@app.exception_handler(InvalidTableNumber)
+async def invalid_order_input(
+    _: Request, error: InvalidCheckout | InvalidOrderItem | InvalidPromoCode | InvalidTableNumber
+) -> JSONResponse:
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": str(error)}
     )
@@ -385,13 +390,27 @@ async def order_conflict(_: Request, error: OrderConflict) -> JSONResponse:
     status_code=status.HTTP_201_CREATED,
     dependencies=[RestaurantAccess],
 )
-def place_takeaway_order(restaurant_id: int, order: TakeawayOrderInput, repository: Orders) -> Order:
+def place_takeaway_order(restaurant_id: int, order: OrderInput, repository: Orders) -> Order:
     return repository.place_order(restaurant_id, order)
 
 
 @app.get("/restaurants/{restaurant_id}/orders/{pickup_number}", dependencies=[RestaurantAccess])
 def view_order_by_pickup(restaurant_id: int, pickup_number: int, repository: Orders) -> Order:
     return repository.get_order_by_pickup(restaurant_id, pickup_number)
+
+
+@app.post(
+    "/restaurants/{restaurant_id}/tables/{table_number}/orders",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[RestaurantAccess],
+)
+def place_dine_in_order(restaurant_id: int, table_number: int, order: OrderInput, repository: Orders) -> Order:
+    return repository.place_order(restaurant_id, order, table_number=table_number)
+
+
+@app.get("/restaurants/{restaurant_id}/tables/{table_number}/orders/current", dependencies=[RestaurantAccess])
+def get_current_table_order(restaurant_id: int, table_number: int, repository: Orders) -> Order:
+    return repository.get_current_table_order(restaurant_id, table_number)
 
 
 @app.get("/orders/{order_id}", dependencies=[Depends(require_order_access)])
@@ -406,6 +425,15 @@ def get_order(order_id: int, repository: Orders) -> Order:
 )
 def update_order_customer(order_id: int, changes: OrderCustomerUpdate, repository: Orders) -> None:
     repository.update_customer(order_id, changes)
+
+
+@app.patch(
+    "/orders/{order_id}/table",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_order_access)],
+)
+def transfer_order(order_id: int, transfer: OrderTableTransfer, repository: Orders) -> None:
+    repository.transfer_table(order_id, transfer.table_number)
 
 
 @app.post(

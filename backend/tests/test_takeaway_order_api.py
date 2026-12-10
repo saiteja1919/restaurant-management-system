@@ -32,9 +32,9 @@ def create_sandwich(client, menu_id, half, full):
     return response.json()
 
 
-def assign_lunch_at_location(client, location, menu_id):
+def assign_lunch_at_location(client, location, menu_id, table_count=0):
     restaurant = client.post(
-        "/restaurants", json={"name": "Paneer House", "location": location, "table_count": 0}
+        "/restaurants", json={"name": "Paneer House", "location": location, "table_count": table_count}
     )
     assert restaurant.status_code == 201
     restaurant_id = restaurant.json()["id"]

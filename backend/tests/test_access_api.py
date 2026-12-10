@@ -187,11 +187,14 @@ CAPTAIN_ROUTES = {
 CAPTAIN_SCOPED_ROUTES = {
     ("post", "/restaurants/{restaurant_id}/orders"),
     ("get", "/restaurants/{restaurant_id}/orders/{pickup_number}"),
+    ("post", "/restaurants/{restaurant_id}/tables/{table_number}/orders"),
+    ("get", "/restaurants/{restaurant_id}/tables/{table_number}/orders/current"),
     ("get", "/orders/{order_id}"),
     ("post", "/orders/{order_id}/items"),
     ("post", "/orders/{order_id}/items/{line_id}/remove"),
     ("post", "/orders/{order_id}/abandon"),
     ("patch", "/orders/{order_id}"),
+    ("patch", "/orders/{order_id}/table"),
     ("patch", "/orders/{order_id}/items/{line_id}"),
     ("post", "/orders/{order_id}/checkout"),
     ("put", "/orders/{order_id}/promo-code"),
@@ -209,7 +212,9 @@ def test_every_route_needs_a_token_and_captains_only_reach_their_own(client, ano
 
     for method, path in routes:
         url = path.replace("{", "").replace("}", "")
-        for name in ("restaurant_id", "menu_id", "item_id", "user_id", "order_id", "pickup_number", "line_id"):
+        for name in (
+            "restaurant_id", "menu_id", "item_id", "user_id", "order_id", "pickup_number", "table_number", "line_id"
+        ):
             url = url.replace(name, "1")
         body = {} if method == "get" else {"json": {}}
         assert anonymous.request(method, url, **body).status_code == 401, (method, path)
