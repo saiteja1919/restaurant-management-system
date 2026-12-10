@@ -37,6 +37,7 @@ Menu setup, restaurant assignments, and item management are implemented with SQL
 | :--- | :--- |
 | `POST /menus` | Create a menu with a name and optional brand. Leading and trailing whitespace is removed from both fields before saving. Returns `201` with the menu. |
 | `POST /restaurants/{restaurant_id}/menus/{menu_id}` | Assign an existing menu to a restaurant. Returns `204` for the first assignment and retries. An unknown restaurant or menu returns `404`. |
+| `DELETE /restaurants/{restaurant_id}/menus/{menu_id}` | Unassign a menu. Returns `204` when no unpaid checked-out bill at that restaurant contains an item from the menu. Returns `409` while such a bill is pending, and `404` for an unknown restaurant or menu. |
 | `GET /restaurants/{restaurant_id}/menus` | List menus assigned to the restaurant. An existing restaurant with zero assignments returns an empty list. An unknown restaurant returns `404`. |
 | `POST /menus/{menu_id}/items` | Add an item with a name, category, and portion prices, plus an optional image URL and description. Returns `201` with the item. |
 | `GET /menus/{menu_id}` | Return the menu with its assigned items and their portion prices. A menu with no items returns an empty `items` list. |

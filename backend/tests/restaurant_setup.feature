@@ -41,6 +41,17 @@ Feature: Restaurant setup
     When I list restaurants
     Then the registered restaurant appears in the list
 
+  @restaurant_setup
+  Scenario: Admin replaces a restaurant's name, location, and table count
+    Given a restaurant exists with name "Riverside", location "Central", and 12 tables
+    When the admin updates it to name "Riverside Cafe", location "North End", and 8 tables
+    Then the update response and restaurant lookup contain the new details
+
+  @restaurant_setup
+  Scenario: Reject editing an unknown restaurant
+    When I update restaurant ID 999 to "Riverside Cafe" in "North End" with 8 tables
+    Then the restaurant update is rejected because it was not found
+
   Scenario: Reject a negative table count
     When I register a restaurant with -1 tables
     Then the table count is rejected

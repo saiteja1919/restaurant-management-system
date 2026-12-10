@@ -18,7 +18,14 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from typing_extensions import TypedDict
 
 from database import Base, SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN, lock_sqlite_writer
-from orders import reject_ordered_price_changes
+from orders import (
+    OrderStatus,
+    _OrderBillRow,
+    _OrderItemRow,
+    _OrderPaymentRow,
+    _OrderRow,
+    reject_ordered_price_changes,
+)
 from restaurants import RestaurantMenuRepository
 
 
@@ -169,6 +176,10 @@ class MenuResourceNotFound(LookupError):
     pass
 
 
+class PendingMenuBill(ValueError):
+    pass
+
+
 def _changed_portions(old_prices: dict[str, int], new_prices: dict[str, int]) -> set[str]:
     return {portion for portion, price in old_prices.items() if new_prices.get(portion) != price}
 
@@ -226,6 +237,36 @@ class MenuRepository:
                 session.rollback()
                 if session.get(_RestaurantMenuRow, (restaurant_id, menu_id)) is None:
                     raise
+
+    def unassign_menu_from_restaurant(self, restaurant_id: int, menu_id: int) -> None:
+        self._require_restaurant(restaurant_id)
+        with Session(self._engine) as session, session.begin():
+            lock_sqlite_writer(session)
+            self._require_menu(session, menu_id)
+            assignment = session.get(_RestaurantMenuRow, (restaurant_id, menu_id))
+            if assignment is None:
+                return
+
+            pending_bill = (
+                select(_OrderRow.id)
+                .join(_OrderBillRow)
+                .join(_OrderItemRow, _OrderItemRow.order_id == _OrderRow.id)
+                .join(_MenuItemRow, _MenuItemRow.id == _OrderItemRow.menu_item_id)
+                .outerjoin(_OrderPaymentRow, _OrderPaymentRow.order_id == _OrderRow.id)
+                .where(
+                    _OrderRow.restaurant_id == restaurant_id,
+                    _OrderRow.status == OrderStatus.CHECKED_OUT,
+                    _OrderBillRow.amount_due != "0.00",
+                    _OrderPaymentRow.order_id.is_(None),
+                    _MenuItemRow.menu_id == menu_id,
+                    _OrderItemRow.removed.is_(False),
+                )
+                .limit(1)
+            )
+            if session.scalars(pending_bill).first() is not None:
+                raise PendingMenuBill("Menu has an unpaid bill")
+
+            session.delete(assignment)
 
     def list_menus_by_restaurant(self, restaurant_id: int) -> list[Menu]:
         self._require_restaurant(restaurant_id)

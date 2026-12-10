@@ -4,9 +4,11 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 import menus
-from database import SQLITE_INTEGER_MAX
+from database import Base, SQLITE_INTEGER_MAX, create_database_engine
+from orders import _OrderBillRow, _OrderItemRow, _OrderRow, OrderStatus
 from restaurants import RestaurantMenuRepository
 
 
@@ -149,3 +151,56 @@ def test_menu_item_update_rejects_null_prices():
 
     (error,) = exc_info.value.errors()
     assert error["loc"] == ("prices",)
+
+
+def test_unassign_rejects_a_menu_used_by_an_unpaid_bill_and_keeps_assignment():
+    engine = create_database_engine("sqlite:///:memory:")
+    try:
+        Base.metadata.create_all(engine)
+        restaurants = RestaurantMenuRepository(engine)
+        restaurant = restaurants.create_restaurant("Riverside", "Central", 12)
+        repository = menus.MenuRepository(engine, restaurants)
+        menu = repository.create_menu("Lunch")
+        repository.assign_menu_to_restaurant(restaurant.id, menu.id)
+        item = repository.add_menu_item(
+            menu.id,
+            menus.MenuItemInput(
+                name="Soup", category="Starters", prices={"standard": "25.00"}
+            ),
+        )
+
+        with Session(engine) as session, session.begin():
+            order = _OrderRow(
+                restaurant_id=restaurant.id,
+                type="takeaway",
+                status=OrderStatus.CHECKED_OUT,
+                pickup_number=1,
+                customer_name="Guest",
+            )
+            session.add(order)
+            session.flush()
+            session.add_all(
+                [
+                    _OrderBillRow(
+                        order_id=order.id,
+                        total="25.00",
+                        discount="0.00",
+                        amount_due="25.00",
+                    ),
+                    _OrderItemRow(
+                        order_id=order.id,
+                        menu_item_id=item.id,
+                        portion="standard",
+                        quantity=1,
+                        unit_price_paise=2500,
+                        removed=False,
+                    ),
+                ]
+            )
+
+        with pytest.raises(menus.PendingMenuBill, match="unpaid bill"):
+            repository.unassign_menu_from_restaurant(restaurant.id, menu.id)
+
+        assert repository.list_menus_by_restaurant(restaurant.id) == [menu]
+    finally:
+        engine.dispose()

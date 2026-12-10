@@ -63,6 +63,18 @@ class RestaurantMenuRepository:
             session.flush()
             return Restaurant.model_validate(row)
 
+    def update_restaurant(
+        self, restaurant_id: int, name: str, location: str, table_count: int
+    ) -> Restaurant | None:
+        if not SQLITE_INTEGER_MIN <= restaurant_id <= SQLITE_INTEGER_MAX:
+            return None
+        with Session(self._engine) as session, session.begin():
+            row = session.get(_RestaurantRow, restaurant_id)
+            if row is None:
+                return None
+            row.name, row.location, row.table_count = name.strip(), location.strip(), table_count
+            return Restaurant.model_validate(row)
+
     def list_restaurants(self) -> list[Restaurant]:
         with Session(self._engine) as session:
             rows = session.scalars(select(_RestaurantRow).order_by(_RestaurantRow.id))

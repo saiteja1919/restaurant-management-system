@@ -29,6 +29,7 @@ from menus import (
     MenuItemInput,
     MenuItemUpdate,
     MenuRepository,
+    PendingMenuBill,
     MenuResourceNotFound,
     MenuWithItems,
 )
@@ -197,6 +198,18 @@ def get_restaurant(restaurant_id: int, repository: Repository) -> Restaurant:
     return restaurant
 
 
+@admin.put("/restaurants/{restaurant_id}")
+def update_restaurant(
+    restaurant_id: int, restaurant: RestaurantInput, repository: Repository
+) -> Restaurant:
+    updated = repository.update_restaurant(
+        restaurant_id, restaurant.name, restaurant.location, restaurant.table_count
+    )
+    if updated is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Restaurant not found")
+    return updated
+
+
 def get_menu_repository(request: Request) -> MenuRepository:
     return request.state.menu_repository
 
@@ -209,6 +222,11 @@ async def menu_resource_not_found(_: Request, error: MenuResourceNotFound) -> JS
     return JSONResponse(
         status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(error)}
     )
+
+
+@app.exception_handler(PendingMenuBill)
+async def pending_menu_bill(_: Request, error: PendingMenuBill) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={"detail": str(error)})
 
 
 @admin.post("/menus", status_code=status.HTTP_201_CREATED)
@@ -308,6 +326,13 @@ def update_menu_item(item_id: int, changes: MenuItemUpdate, repository: Menus) -
 )
 def assign_menu_to_restaurant(restaurant_id: int, menu_id: int, repository: Menus) -> None:
     repository.assign_menu_to_restaurant(restaurant_id, menu_id)
+
+
+@admin.delete(
+    "/restaurants/{restaurant_id}/menus/{menu_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+def unassign_menu_from_restaurant(restaurant_id: int, menu_id: int, repository: Menus) -> None:
+    repository.unassign_menu_from_restaurant(restaurant_id, menu_id)
 
 
 @app.get("/restaurants/{restaurant_id}/menus", dependencies=[RestaurantAccess])

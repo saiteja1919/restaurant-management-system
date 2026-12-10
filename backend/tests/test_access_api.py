@@ -117,6 +117,19 @@ def allocate(client, ids, restaurant, username):
     assert client.patch(f"/users/{ids[username]}", json=changes).status_code == 200
 
 
+@when(parsers.parse('the admin replaces "{username}"\'s allocation with "{restaurant}"'))
+def replace_allocation(client, ids, restaurant, username):
+    changes = {"restaurant_ids": [ids[restaurant]]}
+    assert client.patch(f"/users/{ids[username]}", json=changes).status_code == 200
+
+
+@when(parsers.parse('the admin adds "{restaurant}" to "{username}"\'s allocation'))
+def add_allocation(client, ids, restaurant, username):
+    current = next(user for user in client.get("/users").json() if user["username"] == username)
+    changes = {"restaurant_ids": [*current["restaurant_ids"], ids[restaurant]]}
+    assert client.patch(f"/users/{ids[username]}", json=changes).status_code == 200
+
+
 @when(parsers.parse('the admin changes "{username}" with {changes}'), target_fixture="change")
 def change_user(client, ids, username, changes):
     return client.patch(f"/users/{ids[username]}", json=json.loads(changes))

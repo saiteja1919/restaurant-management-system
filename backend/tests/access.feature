@@ -40,12 +40,20 @@ Feature: Sign-in, roles and restaurant allocation
     Then "ravi" can open the menu "Lunch"
     And "ravi" cannot open the menu "Dinner"
 
-  Scenario: Changing an allocation applies to a signed-in captain
+  Scenario: Replace a captain's restaurant allocation
     Given the restaurants "Riverside, Hilltop"
     And the captain "ravi" is allocated "Riverside"
     And "ravi" is signed in
-    When the admin allocates "Hilltop" to "ravi"
+    When the admin replaces "ravi"'s allocation with "Hilltop"
     Then "ravi" sees the restaurants "Hilltop"
+    And "ravi" cannot open "Riverside"
+
+  Scenario: Add a restaurant to a captain's existing allocation
+    Given the restaurants "Riverside, Hilltop"
+    And the captain "ravi" is allocated "Riverside"
+    And "ravi" is signed in
+    When the admin adds "Hilltop" to "ravi"'s allocation
+    Then "ravi" sees the restaurants "Riverside, Hilltop"
 
   Scenario Outline: Revoke a captain's token
     Given the restaurants "Riverside"
