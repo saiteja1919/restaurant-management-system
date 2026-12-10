@@ -27,6 +27,30 @@ Feature: Menu creation and assignment
     And I assign the "Lunch" menu to "Central"
     Then "Central" has the menus "Lunch"
 
+  Scenario: Unassign a menu when it has no bills
+    Given the "Central" restaurant exists
+    And the "Lunch" menu exists
+    And the "Lunch" menu is assigned to "Central"
+    When I unassign the "Lunch" menu from "Central"
+    Then "Central" has no assigned menus
+
+  Scenario: Unassign a menu after its bill is paid
+    Given the "Central" restaurant exists
+    And the "Lunch" menu exists
+    And the "Lunch" menu is assigned to "Central"
+    And Central has a paid checked-out bill for a Lunch item
+    When I unassign the "Lunch" menu from "Central"
+    Then "Central" has no assigned menus
+
+  Scenario: Keep a menu assigned while one of its bills is unpaid
+    Given the "Central" restaurant exists
+    And the "Lunch" menu exists
+    And the "Lunch" menu is assigned to "Central"
+    And Central has an unpaid checked-out bill for a Lunch item
+    When I unassign the "Lunch" menu from "Central"
+    Then the menu unassignment is rejected because a bill is pending
+    And "Central" has the menus "Lunch"
+
   Scenario: Return an empty menu list for a restaurant with no assigned menus
     Given the "Central" restaurant exists
     Then "Central" has no assigned menus

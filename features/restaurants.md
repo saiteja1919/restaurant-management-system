@@ -8,6 +8,7 @@ Restaurant setup is implemented with SQLite persistence.
 - Registration requires nonblank strings for `name` and `location`. Missing, blank, or non-string values return `422`.
 - Leading and trailing whitespace is removed from `name` and `location` before saving.
 - `GET /restaurants` lists saved restaurants. `GET /restaurants/{restaurant_id}` returns one restaurant or `404` for an unknown ID.
+- Admins can replace a restaurant's name, location, and table count with `PUT /restaurants/{restaurant_id}`. Unknown IDs return `404`.
 - `table_count` is a whole number from zero through SQLite's maximum signed integer. The API returns `422` for invalid counts. The database also enforces a nonnegative count.
 
 ## Requirements
@@ -30,6 +31,7 @@ The [Menus feature](menus.md) owns menu assignments and uses restaurant IDs to l
 `RestaurantMenuRepository` currently provides these restaurant operations.
 
 - `create_restaurant(name, location, table_count) -> Restaurant`
+- `update_restaurant(restaurant_id, name, location, table_count) -> Restaurant | None`
 - `get_restaurant(restaurant_id) -> Restaurant | None`
 - `list_restaurants() -> list[Restaurant]`
 
@@ -37,6 +39,7 @@ The [Menus feature](menus.md) owns menu assignments and uses restaurant IDs to l
 - `POST /restaurants` — create a restaurant
 - `GET /restaurants` — list restaurants
 - `GET /restaurants/{restaurant_id}` — get restaurant details
+- `PUT /restaurants/{restaurant_id}` — replace restaurant details
 
 ## Open questions
 

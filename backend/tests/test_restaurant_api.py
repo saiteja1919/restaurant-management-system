@@ -59,6 +59,42 @@ def list_restaurants(client):
     return client.get("/restaurants")
 
 
+@given(
+    parsers.parse(
+        'a restaurant exists with name "{name}", location "{location}", and {table_count:d} tables'
+    ),
+    target_fixture="registered_restaurant",
+)
+def register_restaurant_with_details(client, name, location, table_count):
+    response = client.post(
+        "/restaurants", json={"name": name, "location": location, "table_count": table_count}
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+@when(
+    parsers.parse(
+        'the admin updates it to name "{name}", location "{location}", and {table_count:d} tables'
+    ),
+    target_fixture="restaurant_update",
+)
+def update_registered_restaurant(client, registered_restaurant, name, location, table_count):
+    details = {"name": name, "location": location, "table_count": table_count}
+    response = client.put(f"/restaurants/{registered_restaurant['id']}", json=details)
+    return response, details, registered_restaurant["id"]
+
+
+@when(
+    parsers.parse('I update restaurant ID {restaurant_id:d} to "{name}" in "{location}" with {table_count:d} tables'),
+    target_fixture="restaurant_update",
+)
+def update_unknown_restaurant(client, restaurant_id, name, location, table_count):
+    details = {"name": name, "location": location, "table_count": table_count}
+    response = client.put(f"/restaurants/{restaurant_id}", json=details)
+    return response, details, restaurant_id
+
+
 @when(
     parsers.parse("I look up restaurant ID {restaurant_id:d}"),
     target_fixture="unknown_restaurant",
@@ -108,3 +144,18 @@ def reject_restaurant_field(registration, field):
 def report_unknown_restaurant(unknown_restaurant):
     assert unknown_restaurant.status_code == 404
     assert unknown_restaurant.json()["detail"] == "Restaurant not found"
+
+
+@then("the update response and restaurant lookup contain the new details")
+def verify_restaurant_update(client, restaurant_update):
+    response, details, restaurant_id = restaurant_update
+    assert response.status_code == 200
+    assert response.json() == {"id": restaurant_id, **details}
+    assert client.get(f"/restaurants/{restaurant_id}").json() == response.json()
+
+
+@then("the restaurant update is rejected because it was not found")
+def report_unknown_restaurant_update(restaurant_update):
+    response, _, _ = restaurant_update
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Restaurant not found"

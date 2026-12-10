@@ -28,3 +28,24 @@ def test_repository_rejects_negative_table_counts():
         assert repository.list_restaurants() == []
     finally:
         repository.close()
+
+
+def test_repository_updates_and_trims_restaurant_details():
+    repository = RestaurantMenuRepository("sqlite:///:memory:")
+    try:
+        repository.initialize()
+        restaurant = repository.create_restaurant("Riverside", "Central", 12)
+
+        updated = repository.update_restaurant(restaurant.id, " Cafe ", " North End ", 8)
+
+        assert updated is not None
+        assert updated.model_dump() == {
+            "id": restaurant.id,
+            "name": "Cafe",
+            "location": "North End",
+            "table_count": 8,
+        }
+        assert repository.get_restaurant(restaurant.id) == updated
+        assert repository.update_restaurant(999, "Cafe", "North End", 8) is None
+    finally:
+        repository.close()

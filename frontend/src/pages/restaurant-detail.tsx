@@ -1,14 +1,16 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, BookOpen01, Grid01, Link01, MarkerPin01, Plus, Tag01 } from "@untitledui/icons";
+import { ArrowLeft, BookOpen01, Edit01, Grid01, Link01, MarkerPin01, Plus, Tag01, Trash01 } from "@untitledui/icons";
 import { Link, useParams } from "react-router";
 import { EmptyState } from "@/components/application/empty-state/empty-state";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
+import { ButtonUtility } from "@/components/base/buttons/button-utility";
 import { ErrorBanner } from "@/components/feedback/error-banner";
 import { FeaturedIcon } from "@/components/foundations/featured-icon/featured-icon";
 import { StatCard } from "@/components/layout/stat-card";
 import { AssignMenuModal } from "@/components/menus/assign-menu-modal";
 import { CreateMenuModal } from "@/components/menus/create-menu-modal";
+import { RestaurantModal } from "@/components/restaurants/restaurant-modal";
 import { RestaurantAvatar } from "@/components/restaurants/restaurant-avatar";
 import { ApiError, type Menu, api } from "@/lib/api";
 import { loadCatalog } from "@/lib/menu-catalog";
@@ -23,6 +25,9 @@ export const RestaurantDetail = () => {
 
     const [isAssigning, setIsAssigning] = useState(false);
     const [isCreating, setIsCreating] = useState(false);
+    const [isEditing, setIsEditing] = useState(false);
+    const [unassigningMenuId, setUnassigningMenuId] = useState<number>();
+    const [unassignError, setUnassignError] = useState<ApiError>();
 
     const assignedIds = useMemo(() => new Set((menus.data ?? []).map((m) => m.id)), [menus.data]);
     const sharedWith = (menuId: number) =>
@@ -33,6 +38,19 @@ export const RestaurantDetail = () => {
     const createAndAssign = async (menu: Menu) => {
         await api.assignMenu(restaurantId, menu.id);
         await refresh();
+    };
+
+    const unassignMenu = async (menuId: number) => {
+        setUnassigningMenuId(menuId);
+        setUnassignError(undefined);
+        try {
+            await api.unassignMenu(restaurantId, menuId);
+            await refresh();
+        } catch (error) {
+            setUnassignError(error as ApiError);
+        } finally {
+            setUnassigningMenuId(undefined);
+        }
     };
 
     const notFound = restaurant.error instanceof ApiError && restaurant.error.status === 404;
@@ -91,6 +109,9 @@ export const RestaurantDetail = () => {
                             )}
                         </div>
                         <div className="flex flex-wrap gap-3">
+                            <Button color="secondary" size="md" iconLeading={Edit01} onClick={() => setIsEditing(true)} isDisabled={!r}>
+                                Edit
+                            </Button>
                             <Button color="secondary" size="md" iconLeading={Plus} onClick={() => setIsCreating(true)} isDisabled={!r}>
                                 New menu
                             </Button>
@@ -118,6 +139,7 @@ export const RestaurantDetail = () => {
                 </div>
 
                 {menus.error && <ErrorBanner error={menus.error} onRetry={menus.reload} />}
+                {unassignError && <ErrorBanner error={unassignError} />}
 
                 {!menus.error && assigned.length === 0 ? (
                     <div className="rounded-xl bg-primary px-4 py-14 shadow-xs ring-1 ring-secondary">
@@ -148,8 +170,8 @@ export const RestaurantDetail = () => {
                         {assigned.map((menu) => {
                             const others = sharedWith(menu.id);
                             return (
-                                <li key={menu.id}>
-                                    <Link to={`/menus/${menu.id}`} className="flex h-full flex-col gap-4 rounded-xl bg-primary p-5 shadow-xs ring-1 ring-secondary outline-focus-ring transition duration-100 ease-linear hover:ring-primary focus-visible:outline-2">
+                                <li key={menu.id} className="flex items-stretch gap-2">
+                                    <Link to={`/menus/${menu.id}`} className="flex h-full flex-1 flex-col gap-4 rounded-xl bg-primary p-5 shadow-xs ring-1 ring-secondary outline-focus-ring transition duration-100 ease-linear hover:ring-primary focus-visible:outline-2">
                                     <div className="flex items-start justify-between gap-3">
                                         <FeaturedIcon icon={BookOpen01} color="brand" theme="light" size="md" />
                                         {menu.brand && (
@@ -171,6 +193,14 @@ export const RestaurantDetail = () => {
                                                   .join(", ")}${others.length > 2 ? ` +${others.length - 2}` : ""}`}
                                     </p>
                                     </Link>
+                                    <ButtonUtility
+                                        size="sm"
+                                        color="tertiary"
+                                        icon={Trash01}
+                                        tooltip={`Remove ${menu.name} from this restaurant`}
+                                        isDisabled={unassigningMenuId !== undefined}
+                                        onClick={() => void unassignMenu(menu.id)}
+                                    />
                                 </li>
                             );
                         })}
@@ -180,6 +210,12 @@ export const RestaurantDetail = () => {
 
             {r && (
                 <>
+                    <RestaurantModal
+                        isOpen={isEditing}
+                        onOpenChange={setIsEditing}
+                        restaurant={r}
+                        onSaved={() => void restaurant.reload()}
+                    />
                     <AssignMenuModal
                         isOpen={isAssigning}
                         onOpenChange={setIsAssigning}
