@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, BookOpen01, Edit01, Grid01, Link01, MarkerPin01, Plus, Tag01, Trash01 } from "@untitledui/icons";
+import { ArrowLeft, BookOpen01, Edit01, Grid01, Link01, MarkerPin01, Plus, Receipt, Tag01, Trash01 } from "@untitledui/icons";
 import { Link, useParams } from "react-router";
 import { EmptyState } from "@/components/application/empty-state/empty-state";
 import { Badge } from "@/components/base/badges/badges";
@@ -111,6 +111,9 @@ export const RestaurantDetail = () => {
                         <div className="flex flex-wrap gap-3">
                             <Button color="secondary" size="md" iconLeading={Edit01} onClick={() => setIsEditing(true)} isDisabled={!r}>
                                 Edit
+                            </Button>
+                            <Button color="secondary" size="md" iconLeading={Receipt} href={`/restaurants/${restaurantId}/tables`}>
+                                Tables & billing
                             </Button>
                             <Button color="secondary" size="md" iconLeading={Plus} onClick={() => setIsCreating(true)} isDisabled={!r}>
                                 New menu

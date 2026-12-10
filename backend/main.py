@@ -57,6 +57,8 @@ from orders import (
     OrderResourceNotFound,
     OrderTableTransfer,
     PromoCodeInput,
+    TableOrderBilling,
+    TableOrderSummary,
 )
 from restaurants import Restaurant, RestaurantInput, RestaurantMenuRepository
 from users import (
@@ -413,9 +415,23 @@ def get_current_table_order(restaurant_id: int, table_number: int, repository: O
     return repository.get_current_table_order(restaurant_id, table_number)
 
 
+@app.get("/restaurants/{restaurant_id}/tables/orders/current", dependencies=[RestaurantAccess])
+def list_current_table_orders(
+    restaurant_id: int, restaurants: Repository, repository: Orders
+) -> list[TableOrderSummary]:
+    if restaurants.get_restaurant(restaurant_id) is None:
+        raise OrderResourceNotFound("Restaurant not found")
+    return repository.list_current_table_orders(restaurant_id)
+
+
 @app.get("/orders/{order_id}", dependencies=[Depends(require_order_access)])
 def get_order(order_id: int, repository: Orders) -> Order:
     return repository.get_order(order_id)
+
+
+@app.get("/orders/{order_id}/billing", dependencies=[Depends(require_order_access)])
+def get_table_order_billing(order_id: int, repository: Orders) -> TableOrderBilling:
+    return repository.get_table_order_billing(order_id)
 
 
 @app.patch(

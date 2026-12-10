@@ -11,6 +11,8 @@ import { NotFound } from "@/pages/not-found";
 import { RestaurantDetail } from "@/pages/restaurant-detail";
 import { Restaurants } from "@/pages/restaurants";
 import { Staff } from "@/pages/staff";
+import { TableBilling } from "@/pages/table-billing";
+import { Tables } from "@/pages/tables";
 import { useAuth } from "@/providers/auth-provider";
 
 const Shell = () => (
@@ -40,6 +42,8 @@ export const App = () => {
         // A new key per user drops the previous user's data from memory.
         <Routes key={user.id}>
             <Route element={<Shell />}>
+                <Route path="/restaurants/:restaurantId/tables" element={<Tables />} />
+                <Route path="/restaurants/:restaurantId/tables/:table" element={<TableBilling />} />
                 {user.role === "admin" ? (
                     <>
                         <Route path="/" element={<Dashboard />} />

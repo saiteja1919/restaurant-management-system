@@ -75,6 +75,73 @@ export interface LoginResult {
     user: User;
 }
 
+export type OrderStatus = "in_progress" | "checked_out" | "abandoned";
+export type PaymentMethod = "card" | "upi" | "cash";
+
+export interface OrderLineInput {
+    menu_item_id: number;
+    portion: string;
+    quantity: number;
+}
+
+export interface OrderLine extends OrderLineInput {
+    id: number;
+    unit_price: string;
+    comment: string | null;
+}
+
+export interface OrderCustomer {
+    customer_name: string | null;
+    customer_phone: string | null;
+    customer_email: string | null;
+}
+
+export interface TableOrder extends OrderCustomer {
+    id: number;
+    restaurant_id: number;
+    type: "dine_in";
+    status: OrderStatus;
+    table_number: number;
+    abandonment_reason: string | null;
+    items: OrderLine[];
+}
+
+export interface TableOrderSummary {
+    order_id: number;
+    table_number: number;
+    status: OrderStatus;
+    item_count: number;
+    total: string;
+}
+
+export interface PaymentInput {
+    method: PaymentMethod;
+    amount: string;
+}
+
+interface Payment extends PaymentInput {
+    order_id: number;
+}
+
+interface CheckoutInput {
+    order_total: string;
+    amount_due: string;
+}
+
+interface FinalizedBill {
+    order_id: number;
+    total: string;
+    promo_code: string | null;
+    discount: string;
+    amount_due: string;
+    settled: boolean;
+}
+
+export interface TableOrderBilling extends FinalizedBill {
+    status: OrderStatus;
+    payment: Payment | null;
+}
+
 /** Server-side limit on entries per batch request. */
 export const MAX_BATCH_ITEMS = 1000;
 
@@ -178,4 +245,49 @@ export const api = {
         request<MenuItemBatchResult>(`/menus/${menuId}/items/batch`, { method: "POST", body: JSON.stringify({ items }) }),
     updateMenuItem: (itemId: number, changes: MenuItemUpdate) =>
         request<MenuItem>(`/menu-items/${itemId}`, { method: "PATCH", body: JSON.stringify(changes) }),
+
+    listCurrentTableOrders: (restaurantId: number) =>
+        request<TableOrderSummary[]>(`/restaurants/${restaurantId}/tables/orders/current`),
+    getCurrentTableOrder: async (restaurantId: number, tableNumber: number) => {
+        try {
+            return await request<TableOrder>(`/restaurants/${restaurantId}/tables/${tableNumber}/orders/current`);
+        } catch (error) {
+            if (error instanceof ApiError && error.status === 404 && error.message === "Order not found") return null;
+            throw error;
+        }
+    },
+    getTableOrder: (orderId: number) => request<TableOrder>(`/orders/${orderId}`),
+    getOrderBilling: (orderId: number) => request<TableOrderBilling>(`/orders/${orderId}/billing`),
+    async submitTableDraft(
+        restaurantId: number, tableNumber: number, orderId: number | null, items: OrderLineInput[], onSaved: (count: number) => void,
+    ) {
+        if (orderId === null) {
+            await request<TableOrder>(`/restaurants/${restaurantId}/tables/${tableNumber}/orders`, {
+                method: "POST",
+                body: JSON.stringify({ items }),
+            });
+            onSaved(items.length);
+            return;
+        }
+        for (const item of items) {
+            await request<OrderLine>(`/orders/${orderId}/items`, { method: "POST", body: JSON.stringify(item) });
+            onSaved(1);
+        }
+    },
+    updateOrderCustomer: (orderId: number, details: OrderCustomer) =>
+        request<void>(`/orders/${orderId}`, { method: "PATCH", body: JSON.stringify(details) }),
+    updateOrderQuantity: (orderId: number, lineId: number, quantity: number) =>
+        request<OrderLine>(`/orders/${orderId}/items/${lineId}`, { method: "PATCH", body: JSON.stringify({ quantity }) }),
+    removeOrderItem: (orderId: number, lineId: number, comment: string | null) =>
+        request<void>(`/orders/${orderId}/items/${lineId}/remove`, { method: "POST", body: JSON.stringify({ comment }) }),
+    setOrderPromo: (orderId: number, code: string | null) =>
+        request<unknown>(`/orders/${orderId}/promo-code`, { method: "PUT", body: JSON.stringify({ code }) }),
+    transferTableOrder: (orderId: number, table_number: number) =>
+        request<void>(`/orders/${orderId}/table`, { method: "PATCH", body: JSON.stringify({ table_number }) }),
+    abandonOrder: (orderId: number, reason: string) =>
+        request<void>(`/orders/${orderId}/abandon`, { method: "POST", body: JSON.stringify({ reason }) }),
+    checkoutOrder: (orderId: number, checkout: CheckoutInput) =>
+        request<FinalizedBill>(`/orders/${orderId}/checkout`, { method: "POST", body: JSON.stringify(checkout) }),
+    recordOrderPayment: (orderId: number, payment: PaymentInput) =>
+        request<Payment>(`/orders/${orderId}/payment`, { method: "POST", body: JSON.stringify(payment) }),
 };

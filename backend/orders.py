@@ -243,6 +243,25 @@ class OrderPayment(BaseModel):
     amount: str
 
 
+class TableOrderSummary(BaseModel):
+    order_id: int
+    table_number: int
+    status: OrderStatus
+    item_count: int
+    total: str
+
+
+class TableOrderBilling(BaseModel):
+    order_id: int
+    status: OrderStatus
+    total: str
+    promo_code: str | None
+    discount: str
+    amount_due: str
+    settled: bool
+    payment: OrderPayment | None
+
+
 class _OrderRow(Base):
     __tablename__ = "orders"
     __table_args__ = (
@@ -428,14 +447,14 @@ class OrderRepository:
         return restaurant
 
     @staticmethod
-    def _current_table_order(restaurant_id: int, table_number: int) -> Select[tuple[_OrderRow]]:
+    def _current_table_orders(restaurant_id: int) -> Select[tuple[_OrderRow]]:
         return (
             select(_OrderRow)
             .outerjoin(_OrderBillRow, _OrderBillRow.order_id == _OrderRow.id)
             .outerjoin(_OrderPaymentRow, _OrderPaymentRow.order_id == _OrderRow.id)
             .where(
                 _OrderRow.restaurant_id == restaurant_id,
-                _OrderRow.table_number == table_number,
+                _OrderRow.table_number.is_not(None),
                 or_(
                     _OrderRow.status == OrderStatus.IN_PROGRESS,
                     and_(
@@ -454,7 +473,11 @@ class OrderRepository:
             raise InvalidTableNumber("Table number is outside the restaurant's table count")
 
         # Creation and transfers both hold the restaurant lock before checking availability.
-        query = self._current_table_order(restaurant.id, table_number).with_only_columns(_OrderRow.id)
+        query = (
+            self._current_table_orders(restaurant.id)
+            .where(_OrderRow.table_number == table_number)
+            .with_only_columns(_OrderRow.id)
+        )
         occupant_id = session.scalar(query)
         if occupant_id is not None and occupant_id != moving_order_id:
             raise OrderConflict("Table already has an active order")
@@ -504,7 +527,52 @@ class OrderRepository:
     def get_current_table_order(self, restaurant_id: int, table_number: int) -> Order:
         if not (1 <= restaurant_id <= SQLITE_INTEGER_MAX and 1 <= table_number <= SQLITE_INTEGER_MAX):
             raise OrderResourceNotFound("Order not found")
-        return self._load_order(self._current_table_order(restaurant_id, table_number))
+        query = self._current_table_orders(restaurant_id).where(_OrderRow.table_number == table_number)
+        return self._load_order(query)
+
+    def list_current_table_orders(self, restaurant_id: int) -> list[TableOrderSummary]:
+        query = (
+            self._current_table_orders(restaurant_id)
+            .options(joinedload(_OrderRow.items.and_(_OrderItemRow.removed.is_(False))))
+            .order_by(_OrderRow.table_number)
+        )
+        with Session(self._engine) as session:
+            return [
+                TableOrderSummary(
+                    order_id=order.id,
+                    table_number=order.table_number,
+                    status=order.status,
+                    item_count=sum(item.quantity for item in order.items),
+                    total=self._bill_amounts(order, None).total,
+                )
+                for order in session.scalars(query).unique()
+            ]
+
+    def get_table_order_billing(self, order_id: int) -> TableOrderBilling:
+        query = (
+            self._order_query(order_id)
+            .where(_OrderRow.type == "dine_in")
+            .add_columns(_PromoCodeRow, _OrderPaymentRow)
+            .outerjoin(_PromoCodeRow, _PromoCodeRow.code == _OrderRow.promo_code)
+            .outerjoin(_OrderPaymentRow, _OrderPaymentRow.order_id == _OrderRow.id)
+            .options(joinedload(_OrderRow.bill), joinedload(_OrderRow.items))
+        )
+        with Session(self._engine) as session:
+            result = session.execute(query).unique().one_or_none()
+            if result is None:
+                raise OrderResourceNotFound("Order not found")
+            order, promo, payment = result
+            amounts = order.bill or self._bill_amounts(order, promo)
+            return TableOrderBilling(
+                order_id=order.id,
+                status=order.status,
+                total=amounts.total,
+                promo_code=order.promo_code,
+                discount=amounts.discount,
+                amount_due=amounts.amount_due,
+                settled=payment is not None or (order.bill is not None and amounts.amount_due == "0.00"),
+                payment=OrderPayment.model_validate(payment) if payment is not None else None,
+            )
 
     def _load_order(self, query: Select[tuple[_OrderRow]]) -> Order:
         query = query.options(joinedload(_OrderRow.items.and_(_OrderItemRow.removed.is_(False))))
