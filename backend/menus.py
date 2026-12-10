@@ -132,6 +132,9 @@ class MenuItemBatch(BaseModel):
 class MenuItemBatchResult(BaseModel):
     created: int
     updated: int
+    skipped: list[int] = Field(
+        description="Zero-based indexes of new entries skipped because of a duplicate name and category"
+    )
     items: list[MenuItem]
 
 
@@ -182,6 +185,10 @@ class PendingMenuBill(ValueError):
 
 def _changed_portions(old_prices: dict[str, int], new_prices: dict[str, int]) -> set[str]:
     return {portion for portion, price in old_prices.items() if new_prices.get(portion) != price}
+
+
+def _duplicate_key(name: str, category: str) -> tuple[str, str]:
+    return " ".join(name.split()).casefold(), " ".join(category.split()).casefold()
 
 
 class MenuRepository:
@@ -318,7 +325,7 @@ class MenuRepository:
     def save_menu_items(
         self, menu_id: int, entries: list[MenuItemBatchEntry]
     ) -> MenuItemBatchResult:
-        """Create and replace items on one menu in a single transaction."""
+        """Create and replace items on one menu in a single transaction, skipping duplicates."""
         with Session(self._engine) as session, session.begin():
             lock_sqlite_writer(session)
             self._require_menu(session, menu_id)
@@ -354,23 +361,42 @@ class MenuRepository:
             }
             reject_ordered_price_changes(session, changed_portions)
 
-            rows: list[_MenuItemRow] = []
             for entry in entries:
-                fields = entry.model_dump(exclude={"id"})
-                if entry.id is None:
-                    row = _MenuItemRow(menu_id=menu_id, **fields)
-                    session.add(row)
-                else:
-                    row = existing[entry.id]
-                    for field, value in fields.items():
-                        setattr(row, field, value)
+                if entry.id is not None:
+                    for field, value in entry.model_dump(exclude={"id"}).items():
+                        setattr(existing[entry.id], field, value)
+            session.flush()
+
+            # Compare new entries against the menu after applying the updates.
+            taken = {
+                _duplicate_key(name, category)
+                for name, category in session.execute(
+                    select(_MenuItemRow.name, _MenuItemRow.category).where(
+                        _MenuItemRow.menu_id == menu_id
+                    )
+                )
+            }
+            rows: list[_MenuItemRow] = []
+            skipped: list[int] = []
+            for index, entry in enumerate(entries):
+                if entry.id is not None:
+                    rows.append(existing[entry.id])
+                    continue
+                key = _duplicate_key(entry.name, entry.category)
+                if key in taken:
+                    skipped.append(index)
+                    continue
+                taken.add(key)
+                row = _MenuItemRow(menu_id=menu_id, **entry.model_dump(exclude={"id"}))
+                session.add(row)
                 rows.append(row)
             session.flush()
 
             updated = len(ids)
             return MenuItemBatchResult(
-                created=len(entries) - updated,
+                created=len(rows) - updated,
                 updated=updated,
+                skipped=skipped,
                 items=[MenuItem.model_validate(row) for row in rows],
             )
 

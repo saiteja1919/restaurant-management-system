@@ -10,10 +10,10 @@ import { ErrorBanner } from "@/components/feedback/error-banner";
 import { FeaturedIcon } from "@/components/foundations/featured-icon/featured-icon";
 import { ImportItemsModal, exportFileName } from "@/components/menus/import-items-modal";
 import { MenuItemModal } from "@/components/menus/menu-item-modal";
+import { TemplateModal } from "@/components/menus/template-builder";
 import { ApiError, type MenuItem, api } from "@/lib/api";
 import { formatRupees, plural } from "@/lib/format";
-import { rememberMenu } from "@/lib/menu-catalog";
-import { downloadCsv, downloadTemplate, itemsToCsv } from "@/lib/menu-items-csv";
+import { downloadCsv, itemsToCsv } from "@/lib/menu-items-csv";
 import { useAsync } from "@/lib/use-async";
 import { cx } from "@/utils/cx";
 
@@ -55,17 +55,14 @@ const ItemCard = ({ item, onEdit }: { item: MenuItem; onEdit: () => void }) => {
 
 export const MenuDetail = () => {
     const menuId = Number(useParams().menuId);
-    const menu = useAsync(async () => {
-        const m = await api.getMenu(menuId);
-        rememberMenu({ id: m.id, name: m.name, brand: m.brand });
-        return m;
-    }, [menuId]);
+    const menu = useAsync(() => api.getMenu(menuId), [menuId]);
 
     const [query, setQuery] = useState("");
     const [category, setCategory] = useState(ALL);
     const [editing, setEditing] = useState<MenuItem | undefined>();
     const [isItemModalOpen, setIsItemModalOpen] = useState(false);
     const [isImportOpen, setIsImportOpen] = useState(false);
+    const [isTemplateOpen, setIsTemplateOpen] = useState(false);
 
     const items = menu.data?.items ?? [];
     const categories = useMemo(() => {
@@ -146,8 +143,8 @@ export const MenuDetail = () => {
                     </div>
                 </div>
                 <div className="flex flex-wrap gap-3">
-                    <Button color="tertiary" size="md" iconLeading={FileDownload02} onClick={downloadTemplate}>
-                        Sample CSV
+                    <Button color="tertiary" size="md" iconLeading={FileDownload02} isDisabled={!m} onClick={() => setIsTemplateOpen(true)}>
+                        Create / edit CSV
                     </Button>
                     <Button
                         color="secondary"
@@ -176,12 +173,12 @@ export const MenuDetail = () => {
                         <EmptyState.Content>
                             <EmptyState.Title>This menu has no items yet</EmptyState.Title>
                             <EmptyState.Description>
-                                Add items one at a time, or download the sample CSV, replace the example rows with your dishes, and import it.
+                                Add items one at a time, or create a sample CSV, replace the example rows with your dishes, and import it.
                             </EmptyState.Description>
                         </EmptyState.Content>
                         <EmptyState.Footer className="flex-wrap justify-center">
-                            <Button color="secondary" size="md" iconLeading={FileDownload02} onClick={downloadTemplate}>
-                                Sample CSV
+                            <Button color="secondary" size="md" iconLeading={FileDownload02} onClick={() => setIsTemplateOpen(true)}>
+                                Create / edit CSV
                             </Button>
                             <Button color="secondary" size="md" iconLeading={Upload01} onClick={() => setIsImportOpen(true)}>
                                 Import CSV
@@ -263,6 +260,7 @@ export const MenuDetail = () => {
                         categories={categories}
                         onSaved={() => void menu.reload()}
                     />
+                    <TemplateModal isOpen={isTemplateOpen} onOpenChange={setIsTemplateOpen} items={items} menuId={m.id} />
                     <ImportItemsModal isOpen={isImportOpen} onOpenChange={setIsImportOpen} menu={m} items={items} onImported={() => void menu.reload()} />
                 </>
             )}

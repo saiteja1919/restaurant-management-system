@@ -43,6 +43,8 @@ export type MenuItemBatchEntry = MenuItemInput & { id?: number };
 export interface MenuItemBatchResult {
     created: number;
     updated: number;
+    /** Zero-based indexes of new entries skipped because of a duplicate name and category. */
+    skipped: number[];
     items: MenuItem[];
 }
 

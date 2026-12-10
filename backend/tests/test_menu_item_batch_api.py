@@ -60,6 +60,31 @@ def save_mixed_batch(client, menu_ids, item_ids, menu, old, new, prices, added):
     return post_batch(client, menu_ids[menu], entries)
 
 
+@when(parsers.parse('I save a batch to "{menu}" of new items {entries}'), target_fixture="batch")
+def save_items_with_categories(client, menu_ids, menu, entries):
+    items = [{**new_item(name), "category": category} for name, category in json.loads(entries)]
+    return post_batch(client, menu_ids[menu], items)
+
+
+@then(parsers.parse("the batch skips entries {skipped}"))
+def verify_skipped(batch, skipped):
+    assert batch.status_code == 200
+    body = batch.json()
+    assert body["skipped"] == json.loads(skipped)
+    assert len(body["items"]) == body["created"]
+
+
+@then(parsers.parse('"{menu}" has the items "{names}"'))
+def verify_menu_names(client, menu_ids, menu, names):
+    assert [i["name"] for i in get_menu_items(client, menu_ids[menu])] == names.split(", ")
+
+
+@then(parsers.parse('"{name}" is still priced {prices} on "{menu}"'))
+def verify_original_price(client, menu_ids, item_ids, name, prices, menu):
+    (item,) = [i for i in get_menu_items(client, menu_ids[menu]) if i["id"] == item_ids[name]]
+    assert item["prices"] == json.loads(prices)
+
+
 @when(parsers.parse('I save a batch to "{menu}" whose second entry is {problem}'), target_fixture="batch")
 def save_batch_with_bad_entry(client, menu_ids, item_ids, menu, problem):
     menu_id = menu_ids[menu]
