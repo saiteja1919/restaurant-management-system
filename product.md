@@ -22,6 +22,15 @@ The next frontend task is to **connect takeaway order entry to the existing API*
 
 The backend temporarily blocks menu price changes for portions used by orders in progress while owners decide the repricing policy. [Temporary price-change rule](features/orders.md#temporary-rule-for-menu-price-changes)
 
+## Pending migration from `feature/login-roles-billing`
+
+These capabilities are implemented on the source branch and await integration with the current orders API and frontend.
+
+- **Admin accounting dashboard and reporting API** with payment history, filters for restaurant, payment method, and date, and totals.
+- **Billing audit and receipt details** including reusable customer records, item name snapshots, who opened each order, quantity changes with staff and timestamps, who recorded each payment and when, and optional UPI references.
+- **Batch additions to an open table order** so staff can save several new items in one request.
+- **Occupied-table count guard** to prevent reducing the table count below an occupied table number. The current grid keeps affected occupied tables visible until their orders close.
+
 ## Users
 
 - **Owner / main admin:** owns one or more restaurants at different locations and manages their menus.
