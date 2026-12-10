@@ -17,7 +17,9 @@ Placing an order saves it and its items in the database with status `in_progress
 
 - Each location uses table numbers from `1` through its configured `table_count` for new orders and transfers.
 - Each table can have one active order. An order is active while in progress or while its finalized bill has a balance and a payment has yet to be recorded. Abandonment, payment, and zero-balance checkout release the table.
+- If the table count is reduced, the grid still shows any occupied table until its order closes.
 - Captains can transfer an in-progress order to an available table at the same location. The order keeps its ID, items, customer details, and promo code. The source table becomes available when the transfer is saved.
+- The table screen keeps menu selections in a draft until staff choose **Start order** or **Add items**. Starting an order saves the full draft in one request. Adding items to an existing order saves each line separately and keeps the remaining draft if a line fails.
 
 ## Data model
 
@@ -41,7 +43,9 @@ The order ID is unique across the database. Each restaurant location issues its 
 | `GET /restaurants/{restaurant_id}/orders/{pickup_number}` | View the saved order at the selected restaurant location by its pickup number. Returns `404` if that location has no order with the number. |
 | `POST /restaurants/{restaurant_id}/tables/{table_number}/orders` | Save a dine-in order with the same request body as takeaway. Returns `201` with the order ID and table number. An occupied table returns `409` and an out-of-range table number returns `422`. |
 | `GET /restaurants/{restaurant_id}/tables/{table_number}/orders/current` | Retrieve the active order for the table. Returns `404` when there is no active order. |
+| `GET /restaurants/{restaurant_id}/tables/orders/current` | List occupied tables at the location with the order ID, status, item count, and subtotal for each table. |
 | `GET /orders/{order_id}` | Retrieve the saved order by its primary key, including its status and current items. The frontend can use the `id` returned by order creation, pickup lookup, or table lookup. |
+| `GET /orders/{order_id}/billing` | Read a dine-in order's subtotal, discount, amount due, settlement state, and payment if recorded. |
 | `PATCH /orders/{order_id}` | Update the supplied `customer_name`, `customer_phone`, or `customer_email` fields on an in-progress order. Use `null` or blank text to clear a field. Omitted fields keep their saved values. Returns `204` with an empty body. |
 | `PATCH /orders/{order_id}/table` | Move an in-progress dine-in order to the supplied `table_number` at the same restaurant. Returns `204`, `409` for an occupied destination or an order that cannot be transferred, and `422` for an invalid table number. |
 | `POST /orders/{order_id}/items` | Add a line to an in-progress order. Accepts an optional `comment`. Returns `201` with the new line. |

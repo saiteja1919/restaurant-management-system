@@ -16,6 +16,7 @@ The Vite dev server proxies `/api/*` to the backend, so no CORS setup is needed.
 
 ```bash
 npm run build      # type-check + production build into dist/
+node --test tests/table-billing.test.mjs
 ```
 
 ## Screens
@@ -25,11 +26,13 @@ npm run build      # type-check + production build into dist/
 | `/` | Dashboard: totals, recent restaurants, setup checklist | `GET /restaurants`, `GET /restaurants/{id}/menus` |
 | `/restaurants` | Searchable restaurant table, add-restaurant modal | `GET /restaurants`, `POST /restaurants` |
 | `/restaurants/:id` | Restaurant profile, assigned menus, assign / create-and-assign menu | `GET /restaurants/{id}`, `GET /restaurants/{id}/menus`, `POST /menus`, `POST /restaurants/{id}/menus/{menu_id}` |
+| `/restaurants/:id/tables` | Table grid for a restaurant, with occupied tables and unpaid checkouts | `GET /restaurants/{id}/tables/orders/current` |
+| `/restaurants/:id/tables/:table` | Draft and manage a table order, transfer or abandon it, finalize its bill, and record payment | [Dine-in order and billing APIs](../features/orders.md#fastapi-endpoints) |
 | `/menus` | Menu catalog with item count, brand and where each menu is served | `GET /restaurants/{id}/menus`, `GET /menus/{id}`, `POST /menus` |
 | `/menus/:id` | Menu items grouped by category; add / edit items with portion prices; CSV import & export | `GET /menus/{id}`, `POST /menus/{id}/items`, `PATCH /menu-items/{id}`, `POST /menus/{id}/items/batch` |
 | `/staff` | Users, roles and restaurant allocation (admin) | `GET /users`, `POST /users`, `PATCH /users/{id}` |
 
-Signed-out visitors see the sign-in page. Captains only get their allocated restaurants; everything else is for admins.
+Signed-out visitors see the sign-in page. Captains can access tables and billing at their allocated restaurants. Restaurant, menu, and staff administration use the admin role.
 
 Validation errors from FastAPI (422) are shown next to the matching form field.
 

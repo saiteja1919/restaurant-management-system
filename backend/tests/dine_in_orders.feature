@@ -78,3 +78,29 @@ Feature: Take and settle orders by table
     When the captain abandons the table order
     Then table 1 has no current order
     And the captain can open a new order at table 1
+
+  Scenario: Show occupied tables for the selected restaurant
+    Given the captain has opened an order at table 1
+    And another restaurant has an occupied table
+    Then the table grid lists the in-progress order at table 1
+    And the captain cannot list the other restaurant's occupied tables
+    When the captain checks out the table order with a balance due
+    And an admin reduces the restaurant table count to zero
+    Then the table grid lists the checked-out order at table 1
+    When the captain records full payment for the table order
+    Then the table grid is empty
+
+  Scenario: Read discounted billing amounts before and after checkout and payment
+    Given the captain has opened an order at table 1
+    When the captain applies a discount of 50.00
+    Then billing details show the in-progress order with 149.00 due
+    When the captain checks out the discounted order
+    Then billing details show the checked-out order with 149.00 due
+    When the captain records a card payment of 149.00
+    Then billing details show the paid order and its payment
+    And the captain still cannot edit the checked-out order
+
+  Scenario: View a settled zero-balance order by ID
+    Given the captain has opened an order at table 1
+    When the captain applies a full discount and checks out the table order
+    Then billing details show a settled zero balance without a payment

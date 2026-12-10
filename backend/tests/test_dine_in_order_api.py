@@ -189,3 +189,115 @@ def verify_table_can_reopen(captain, restaurant_id, sandwich, order):
     response = open_order(captain, restaurant_id, sandwich, table_number=1)
     assert response.status_code == 201, response.text
     assert response.json()["id"] != order["id"]
+
+
+@given("another restaurant has an occupied table", target_fixture="other_restaurant_id")
+def open_order_at_another_restaurant(client, dining_menu_id, sandwich):
+    restaurant_id = assign_lunch_at_location(client, "Riverside", dining_menu_id, table_count=1)
+    response = open_order(client, restaurant_id, sandwich, table_number=1)
+    assert response.status_code == 201, response.text
+    return restaurant_id
+
+
+def table_grid(captain, restaurant_id):
+    response = captain.get(f"/restaurants/{restaurant_id}/tables/orders/current")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+@then("the captain cannot list the other restaurant's occupied tables")
+def verify_table_grid_access(captain, other_restaurant_id):
+    response = captain.get(f"/restaurants/{other_restaurant_id}/tables/orders/current")
+    assert response.status_code == 404, response.text
+
+
+@when("an admin reduces the restaurant table count to zero")
+def reduce_table_count(client, restaurant_id):
+    response = client.put(
+        f"/restaurants/{restaurant_id}",
+        json={"name": "Paneer House", "location": "Central", "table_count": 0},
+    )
+    assert response.status_code == 200, response.text
+
+
+@then(parsers.parse("the table grid lists the {status} order at table 1"))
+def verify_occupied_table_summary(captain, restaurant_id, order, status):
+    assert table_grid(captain, restaurant_id) == [
+        {
+            "order_id": order["id"],
+            "table_number": 1,
+            "status": status.replace("-", "_"),
+            "item_count": 2,
+            "total": "199.00",
+        }
+    ]
+
+
+@then("the table grid is empty")
+def verify_empty_table_grid(captain, restaurant_id):
+    assert table_grid(captain, restaurant_id) == []
+
+
+def billing_details(captain, order):
+    response = captain.get(f"/orders/{order['id']}/billing")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+@when("the captain applies a discount of 50.00")
+def apply_discount(client, captain, order):
+    register_promo_code(client, "LUNCH50", "50.00")
+    response = captain.put(f"/orders/{order['id']}/promo-code", json={"code": "LUNCH50"})
+    assert response.status_code == 200, response.text
+
+
+@when("the captain checks out the discounted order")
+def finalize_discounted_order(captain, order):
+    response = check_out(captain, order, "199.00", "149.00")
+    assert response.status_code == 200, response.text
+
+
+@when("the captain records a card payment of 149.00")
+def record_discounted_payment(captain, order):
+    response = captain.post(f"/orders/{order['id']}/payment", json={"method": "card", "amount": "149.00"})
+    assert response.status_code == 200, response.text
+
+
+@then(parsers.parse("billing details show the {status} order with 149.00 due"))
+def verify_unsettled_billing(captain, order, status):
+    status = status.replace("-", "_")
+    assert billing_details(captain, order) == {
+        "order_id": order["id"],
+        "status": status,
+        "total": "199.00",
+        "promo_code": "LUNCH50",
+        "discount": "50.00",
+        "amount_due": "149.00",
+        "settled": False,
+        "payment": None,
+    }
+    assert get_order(captain, order["id"])["status"] == status
+
+
+@then("billing details show the paid order and its payment")
+def verify_paid_billing(captain, order):
+    details = billing_details(captain, order)
+    assert details["status"] == "checked_out"
+    assert details["amount_due"] == "149.00"
+    assert details["settled"] is True
+    assert details["payment"] == {"order_id": order["id"], "method": "card", "amount": "149.00"}
+
+
+@then("the captain still cannot edit the checked-out order")
+def verify_locked_order(captain, order):
+    response = captain.patch(f"/orders/{order['id']}", json={"customer_name": "Edited after checkout"})
+    assert response.status_code == 409, response.text
+
+
+@then("billing details show a settled zero balance without a payment")
+def verify_zero_balance_billing(captain, order):
+    details = billing_details(captain, order)
+    assert details["status"] == "checked_out"
+    assert details["amount_due"] == "0.00"
+    assert details["settled"] is True
+    assert details["payment"] is None

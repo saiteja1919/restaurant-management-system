@@ -20,6 +20,8 @@ The saved payment settles the bill. The order keeps its `checked_out` status. St
 
 For dine-in, a table stays occupied while its checked-out bill is unpaid. Recording payment or finalizing a zero-balance bill releases the table.
 
+Staff can view the current or finalized amounts for a dine-in order with `GET /orders/{order_id}/billing`. After checkout this read returns the saved bill amounts and any recorded payment. Its `settled` flag is true when payment has been recorded or checkout finalized a zero balance. The order stays locked for editing after checkout.
+
 ## Deferred decisions
 
 - Split payments.
