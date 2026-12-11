@@ -173,30 +173,31 @@ export const RestaurantDetail = () => {
                         {assigned.map((menu) => {
                             const others = sharedWith(menu.id);
                             return (
-                                <li key={menu.id} className="flex items-stretch gap-2">
-                                    <Link to={`/menus/${menu.id}`} className="flex h-full flex-1 flex-col gap-4 rounded-xl bg-primary p-5 shadow-xs ring-1 ring-secondary outline-focus-ring transition duration-100 ease-linear hover:ring-primary focus-visible:outline-2">
-                                    <div className="flex items-start justify-between gap-3">
-                                        <FeaturedIcon icon={BookOpen01} color="brand" theme="light" size="md" />
-                                        {menu.brand && (
-                                            <Badge color="orange" size="sm">
-                                                {menu.brand}
-                                            </Badge>
-                                        )}
-                                    </div>
-                                    <div>
-                                        <p className="text-md font-semibold text-primary">{menu.name}</p>
-                                        <p className="text-sm text-tertiary">Menu #{menu.id}</p>
-                                    </div>
-                                    <p className="mt-auto border-t border-secondary pt-3 text-sm text-tertiary">
-                                        {others.length === 0
-                                            ? "Only served here"
-                                            : `Also at ${others
-                                                  .slice(0, 2)
-                                                  .map((o) => o.name)
-                                                  .join(", ")}${others.length > 2 ? ` +${others.length - 2}` : ""}`}
-                                    </p>
+                                <li key={menu.id} className="relative min-w-0 rounded-xl bg-primary shadow-xs ring-1 ring-secondary transition duration-100 ease-linear hover:ring-primary">
+                                    <Link to={`/menus/${menu.id}`} className="flex h-full flex-col gap-4 rounded-xl p-5 outline-focus-ring focus-visible:outline-2">
+                                        <div className="flex items-start justify-between gap-3 pr-10">
+                                            <FeaturedIcon icon={BookOpen01} color="brand" theme="light" size="md" />
+                                            {menu.brand && (
+                                                <Badge color="orange" size="sm" className="min-w-0">
+                                                    <span className="truncate">{menu.brand}</span>
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        <div>
+                                            <p className="text-md font-semibold text-primary">{menu.name}</p>
+                                            <p className="text-sm text-tertiary">Menu #{menu.id}</p>
+                                        </div>
+                                        <p className="mt-auto border-t border-secondary pt-3 text-sm text-tertiary">
+                                            {others.length === 0
+                                                ? "Only served here"
+                                                : `Also at ${others
+                                                      .slice(0, 2)
+                                                      .map((o) => o.name)
+                                                      .join(", ")}${others.length > 2 ? ` +${others.length - 2}` : ""}`}
+                                        </p>
                                     </Link>
                                     <ButtonUtility
+                                        className="absolute top-5 right-5"
                                         size="sm"
                                         color="tertiary"
                                         icon={Trash01}
