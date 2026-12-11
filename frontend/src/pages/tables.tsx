@@ -46,6 +46,7 @@ export const Tables = () => {
             <PageHeader
                 title={r?.name ?? (restaurant.error ? "Restaurant" : "Loading…")}
                 description={r && (bills.data ? `${r.location} · ${billByTable.size} of ${plural(tables.length, "table")} occupied` : r.location)}
+                actions={<Button href={`/restaurants/${restaurantId}/takeaway`}>Takeaway order</Button>}
             />
             {error && (
                 <div className="mb-6">

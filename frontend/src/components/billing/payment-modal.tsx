@@ -2,7 +2,7 @@ import { useState } from "react";
 import { BankNote01, CreditCard01, QrCode01, Wallet02 } from "@untitledui/icons";
 import { Button } from "@/components/base/buttons/button";
 import { FormModal } from "@/components/feedback/form-modal";
-import { ApiError, type PaymentMethod, type TableOrderBilling, api } from "@/lib/api";
+import { ApiError, type OrderBilling, type PaymentMethod, api } from "@/lib/api";
 import { formatRupees } from "@/lib/format";
 
 const methods = [
@@ -12,14 +12,14 @@ const methods = [
 ] as const;
 
 interface PaymentModalProps {
-    bill: TableOrderBilling;
-    tableNumber: number;
+    bill: OrderBilling;
+    orderLabel: string;
     onClose: () => void;
     onPaid: () => void;
     onConflict: () => void;
 }
 
-export const PaymentModal = ({ bill, tableNumber, onClose, onPaid, onConflict }: PaymentModalProps) => {
+export const PaymentModal = ({ bill, orderLabel, onClose, onPaid, onConflict }: PaymentModalProps) => {
     const [method, setMethod] = useState<PaymentMethod>();
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [error, setError] = useState<string>();
@@ -47,7 +47,7 @@ export const PaymentModal = ({ bill, tableNumber, onClose, onPaid, onConflict }:
             onOpenChange={(open) => !open && onClose()}
             icon={Wallet02}
             title={`Collect ${amount}`}
-            description={`Table ${tableNumber} · Order #${bill.order_id}`}
+            description={orderLabel}
             submitLabel={`Record ${amount} received`}
             isSubmitting={isSubmitting}
             isSubmitDisabled={!method || bill.status !== "checked_out" || bill.settled}

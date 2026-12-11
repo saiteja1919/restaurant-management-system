@@ -251,7 +251,7 @@ class TableOrderSummary(BaseModel):
     total: str
 
 
-class TableOrderBilling(BaseModel):
+class OrderBilling(BaseModel):
     order_id: int
     status: OrderStatus
     total: str
@@ -548,10 +548,9 @@ class OrderRepository:
                 for order in session.scalars(query).unique()
             ]
 
-    def get_table_order_billing(self, order_id: int) -> TableOrderBilling:
+    def get_order_billing(self, order_id: int) -> OrderBilling:
         query = (
             self._order_query(order_id)
-            .where(_OrderRow.type == "dine_in")
             .add_columns(_PromoCodeRow, _OrderPaymentRow)
             .outerjoin(_PromoCodeRow, _PromoCodeRow.code == _OrderRow.promo_code)
             .outerjoin(_OrderPaymentRow, _OrderPaymentRow.order_id == _OrderRow.id)
@@ -563,7 +562,7 @@ class OrderRepository:
                 raise OrderResourceNotFound("Order not found")
             order, promo, payment = result
             amounts = order.bill or self._bill_amounts(order, promo)
-            return TableOrderBilling(
+            return OrderBilling(
                 order_id=order.id,
                 status=order.status,
                 total=amounts.total,

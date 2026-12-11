@@ -11,7 +11,7 @@ import { NotFound } from "@/pages/not-found";
 import { RestaurantDetail } from "@/pages/restaurant-detail";
 import { Restaurants } from "@/pages/restaurants";
 import { Staff } from "@/pages/staff";
-import { TableBilling } from "@/pages/table-billing";
+import { TableBilling, TakeawayBilling } from "@/pages/table-billing";
 import { Tables } from "@/pages/tables";
 import { useAuth } from "@/providers/auth-provider";
 
@@ -44,6 +44,8 @@ export const App = () => {
             <Route element={<Shell />}>
                 <Route path="/restaurants/:restaurantId/tables" element={<Tables />} />
                 <Route path="/restaurants/:restaurantId/tables/:table" element={<TableBilling />} />
+                <Route path="/restaurants/:restaurantId/takeaway" element={<TakeawayBilling />} />
+                <Route path="/restaurants/:restaurantId/takeaway/:orderId" element={<TakeawayBilling />} />
                 {user.role === "admin" ? (
                     <>
                         <Route path="/" element={<Dashboard />} />

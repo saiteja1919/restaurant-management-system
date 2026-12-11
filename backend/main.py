@@ -43,6 +43,7 @@ from orders import (
     Order,
     OrderAbandonment,
     OrderBill,
+    OrderBilling,
     OrderCheckoutInput,
     OrderConflict,
     OrderCustomerUpdate,
@@ -57,7 +58,6 @@ from orders import (
     OrderResourceNotFound,
     OrderTableTransfer,
     PromoCodeInput,
-    TableOrderBilling,
     TableOrderSummary,
 )
 from restaurants import Restaurant, RestaurantInput, RestaurantMenuRepository
@@ -428,8 +428,8 @@ def get_order(order_id: int, repository: Orders) -> Order:
 
 
 @app.get("/orders/{order_id}/billing", dependencies=[Depends(require_order_access)])
-def get_table_order_billing(order_id: int, repository: Orders) -> TableOrderBilling:
-    return repository.get_table_order_billing(order_id)
+def get_order_billing(order_id: int, repository: Orders) -> OrderBilling:
+    return repository.get_order_billing(order_id)
 
 
 @app.get("/orders/{order_id}/menu-item-names", dependencies=[Depends(require_order_access)])

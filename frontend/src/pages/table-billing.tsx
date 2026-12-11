@@ -4,14 +4,16 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 import { Button } from "@/components/base/buttons/button";
 import { ButtonUtility } from "@/components/base/buttons/button-utility";
 import { Input } from "@/components/base/input/input";
+import { InputNumber } from "@/components/base/input/input-number";
 import { PaymentModal } from "@/components/billing/payment-modal";
 import { RemoveItemModal } from "@/components/billing/remove-item-modal";
 import { ErrorBanner, InlineError } from "@/components/feedback/error-banner";
 import { FormModal } from "@/components/feedback/form-modal";
 import { PageHeader } from "@/components/layout/page-header";
-import { type MenuItem, type OrderLine, type TableOrder, type TableOrderBilling, api } from "@/lib/api";
+import { type MenuItem, type Order, type OrderBilling, type OrderLine, api } from "@/lib/api";
 import { formatRupees, fromPaise, plural, toPaise } from "@/lib/format";
 import { useAsync } from "@/lib/use-async";
+import { TakeawayOrderLookup } from "./takeaway-orders";
 
 /** An item picked but not yet sent to the bill. */
 interface DraftLine {
@@ -24,15 +26,22 @@ const portionName = (portion: string) => (portion === "standard" ? "" : portion)
 const lineTotal = (item: OrderLine) => fromPaise(toPaise(item.unit_price) * item.quantity);
 const paymentLabels = { card: "Card", upi: "UPI", cash: "Cash" };
 
-const Receipt = ({ order, bill, itemName, backHref }: { order: TableOrder; bill: TableOrderBilling; itemName: (id: number) => string; backHref: string }) => (
+const orderLabel = (order: Order) =>
+    order.table_number === null ? `Takeaway ? Pickup #${order.pickup_number}` : `Table ${order.table_number} ? Order #${order.id}`;
+
+const Receipt = ({ order, bill, itemName, backHref, backLabel }: {
+    order: Order;
+    bill: OrderBilling;
+    itemName: (id: number) => string;
+    backHref: string;
+    backLabel: string;
+}) => (
     <div className="mx-auto flex max-w-md flex-col gap-5 rounded-2xl bg-primary p-6 shadow-xs ring-1 ring-secondary">
         <div className="flex flex-col items-center gap-2 text-center">
             <CheckCircle className="size-10 text-fg-success-primary" aria-hidden="true" />
             <h1 className="text-xl font-semibold text-primary">{bill.payment ? `${formatRupees(bill.payment.amount)} received` : "Order settled"}</h1>
             <p className="text-sm text-tertiary">{bill.payment ? paymentLabels[bill.payment.method] : "Zero balance"}</p>
-            <p className="text-sm text-tertiary">
-                Table {order.table_number} · Order #{order.id}
-            </p>
+            <p className="text-sm text-tertiary">{orderLabel(order)}</p>
             <p className="text-sm text-tertiary">{[order.customer_name, order.customer_phone, order.customer_email].filter(Boolean).join(" · ")}</p>
         </div>
         <ul className="divide-y divide-secondary border-y border-secondary">
@@ -47,12 +56,12 @@ const Receipt = ({ order, bill, itemName, backHref }: { order: TableOrder; bill:
         </ul>
         <BillTotals bill={bill} />
         <Button size="lg" href={backHref}>
-            Back to tables
+            {backLabel}
         </Button>
     </div>
 );
 
-const BillTotals = ({ bill }: { bill: TableOrderBilling }) => (
+const BillTotals = ({ bill }: { bill: OrderBilling }) => (
     <dl className="flex flex-col gap-2 border-t border-secondary pt-4 text-sm tabular-nums">
         <div className="flex justify-between text-secondary">
             <dt>Subtotal</dt>
@@ -75,7 +84,13 @@ export const TableBilling = () => {
     const params = useParams();
     const restaurantId = Number(params.restaurantId);
     const table = Number(params.table);
-    return <TableOrderEditor key={`${restaurantId}/${table}`} restaurantId={restaurantId} table={table} />;
+    return <OrderEditor key={`${restaurantId}/table/${table}`} restaurantId={restaurantId} target={{ table }} />;
+};
+
+export const TakeawayBilling = () => {
+    const params = useParams();
+    const restaurantId = Number(params.restaurantId);
+    return <OrderEditor key={`${restaurantId}/takeaway/${params.orderId ?? "new"}`} restaurantId={restaurantId} target={{ takeawayOrderId: params.orderId }} />;
 };
 
 type OrderAction = "customer" | "promo" | "transfer" | "abandon";
@@ -96,8 +111,8 @@ const OrderActionModal = ({
     onSaved,
 }: {
     action: OrderAction;
-    order: TableOrder;
-    bill: TableOrderBilling;
+    order: Order;
+    bill: OrderBilling;
     tableCount: number;
     onClose: () => void;
     onSaved: (destination: number) => void;
@@ -114,7 +129,7 @@ const OrderActionModal = ({
     const invalid = action === "transfer" ? !validDestination : action === "abandon" && !value.trim();
 
     const submit = async () => {
-        if (invalid) return;
+        if (invalid || isSubmitting) return;
         setIsSubmitting(true);
         setError(undefined);
         try {
@@ -151,7 +166,7 @@ const OrderActionModal = ({
             onOpenChange={(open) => !open && onClose()}
             icon={action === "abandon" ? Trash01 : Edit01}
             title={title}
-            description={action === "abandon" ? "Abandoning the order will free the table." : undefined}
+            description={action === "abandon" && order.type === "dine_in" ? "Abandoning the order will free the table." : undefined}
             submitLabel={action === "transfer" || action === "abandon" ? title : "Save"}
             isSubmitting={isSubmitting}
             isSubmitDisabled={invalid}
@@ -174,11 +189,62 @@ const OrderActionModal = ({
     );
 };
 
-const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table: number }) => {
+const OrderQuantityModal = ({ orderId, item, itemName, onClose, onSaved }: {
+    orderId: number;
+    item: OrderLine;
+    itemName: string;
+    onClose: () => void;
+    onSaved: () => void;
+}) => {
+    const [quantity, setQuantity] = useState(item.quantity);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [error, setError] = useState<string>();
+    const canSave = Number.isSafeInteger(quantity) && quantity > 0 && quantity !== item.quantity;
+
+    const save = async () => {
+        if (!canSave || isSubmitting) return;
+        setIsSubmitting(true);
+        setError(undefined);
+        try {
+            await api.updateOrderQuantity(orderId, item.id, quantity);
+            onSaved();
+            onClose();
+        } catch (err) {
+            setError((err as Error).message);
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    return (
+        <FormModal
+            isOpen
+            onOpenChange={(open) => !open && !isSubmitting && onClose()}
+            icon={Edit01}
+            title="Change quantity"
+            description={[itemName, portionName(item.portion)].filter(Boolean).join(" · ")}
+            submitLabel="Save quantity"
+            isSubmitting={isSubmitting}
+            isSubmitDisabled={!canSave}
+            error={error}
+            onSubmit={() => void save()}
+        >
+            <InputNumber label="Quantity" minValue={1} step={1} value={quantity} onChange={setQuantity} isDisabled={isSubmitting} />
+        </FormModal>
+    );
+};
+
+type OrderTarget = { table: number; takeawayOrderId?: never } | { takeawayOrderId: string | undefined; table?: never };
+
+const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: OrderTarget }) => {
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
-    const savedOrderId = searchParams.get("order");
-    const backHref = `/restaurants/${restaurantId}/tables`;
+    const { table, takeawayOrderId } = target;
+    const isTakeaway = table === undefined;
+    const isNewTakeaway = isTakeaway && takeawayOrderId === undefined;
+    const savedOrderId = isTakeaway ? null : searchParams.get("order");
+    const backHref = `/restaurants/${restaurantId}/${isTakeaway ? "takeaway" : "tables"}`;
+    const backLabel = isTakeaway ? "Takeaway orders" : "All tables";
 
     const restaurant = useAsync(() => api.getRestaurant(restaurantId), [restaurantId]);
     const menu = useAsync(async () => {
@@ -186,19 +252,33 @@ const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table
         return (await Promise.all(menus.map((m) => api.getMenu(m.id)))).flatMap((m) => m.items);
     }, [restaurantId]);
     const active = useAsync(async () => {
-        const order = savedOrderId ? await api.getTableOrder(Number(savedOrderId)) : await api.getCurrentTableOrder(restaurantId, table);
+        if (table === undefined) {
+            if (takeawayOrderId === undefined) return null;
+            const id = Number(takeawayOrderId);
+            if (!/^\d+$/.test(takeawayOrderId) || !Number.isSafeInteger(id) || id < 1) throw new Error("Takeaway order not found.");
+        }
+        const orderId = takeawayOrderId ?? savedOrderId;
+        const order = orderId
+            ? await api.getOrder(Number(orderId))
+            : table === undefined ? null : await api.getCurrentTableOrder(restaurantId, table);
         if (!order) return null;
-        if (order.type !== "dine_in" || order.restaurant_id !== restaurantId || order.table_number !== table) {
-            throw new Error("Order not found for this table");
+        if (order.restaurant_id !== restaurantId ||
+            (table === undefined ? order.type !== "takeaway" : order.type !== "dine_in" || order.table_number !== table)) {
+            throw new Error("Order not found");
         }
         return { order, bill: await api.getOrderBilling(order.id) };
-    }, [restaurantId, table, savedOrderId]);
+    }, [restaurantId, table, takeawayOrderId, savedOrderId]);
 
     const [draft, setDraft] = useState<DraftLine[]>([]);
     const [query, setQuery] = useState("");
+    const [customerName, setCustomerName] = useState("");
+    const [customerPhone, setCustomerPhone] = useState("");
+    const [customerEmail, setCustomerEmail] = useState("");
+    const [isFinding, setIsFinding] = useState(false);
     const [isSending, setIsSending] = useState(false);
     const [sendError, setSendError] = useState<string>();
     const [removing, setRemoving] = useState<OrderLine>();
+    const [editingQuantity, setEditingQuantity] = useState<OrderLine>();
     const [isPaying, setIsPaying] = useState(false);
     const [isCheckingOut, setIsCheckingOut] = useState(false);
     const [action, setAction] = useState<OrderAction>();
@@ -206,9 +286,10 @@ const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table
     const order = active.data?.order;
     const bill = active.data?.bill;
     const r = restaurant.data;
-    const isKnownTable = !!r && (Boolean(order) || (Number.isInteger(table) && table >= 1 && table <= r.table_count));
+    const isKnownOrderContext = !!r &&
+        (!!order || isNewTakeaway || (table !== undefined && Number.isInteger(table) && table >= 1 && table <= r.table_count));
     const canEdit = !!order && bill?.status === "in_progress" && !active.isLoading && !active.error && !restaurant.error;
-    const canAdd = isKnownTable && !active.isLoading && !active.error && !restaurant.error && (!order || canEdit);
+    const canAdd = isKnownOrderContext && !active.isLoading && !active.error && !restaurant.error && (!order || canEdit);
     const names = useMemo(() => new Map(menu.data?.map((item) => [item.id, item.name])), [menu.data]);
     const missingNamesOrderId = !menu.isLoading && order?.items.some((item) => !names.has(item.menu_item_id)) ? order.id : undefined;
     const historicalNames = useAsync(
@@ -230,7 +311,7 @@ const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table
     }, [menu.data, query]);
 
     const change = (item: MenuItem, portion: string, by: number) => {
-        if (isSending || isCheckingOut || !canAdd) return;
+        if (isSending || isFinding || isCheckingOut || !canAdd) return;
         setDraft((lines) => {
             const isLine = (l: DraftLine) => l.item.id === item.id && l.portion === portion;
             if (!lines.some(isLine)) return by > 0 ? [...lines, { item, portion, quantity: by }] : lines;
@@ -242,27 +323,33 @@ const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table
     const draftCount = draft.reduce((n, l) => n + l.quantity, 0);
 
     const send = async () => {
-        if (!canAdd || isSending || isCheckingOut || !draft.length) return;
+        if (!canAdd || isSending || isFinding || isCheckingOut || !draft.length) return;
         setIsSending(true);
         setSendError(undefined);
         try {
-            await api.submitTableDraft(
-                restaurantId,
-                table,
-                order?.id ?? null,
-                draft.map((l) => ({ menu_item_id: l.item.id, portion: l.portion, quantity: l.quantity })),
-                (count) => setDraft((lines) => lines.slice(count)),
-            );
+            const items = draft.map((l) => ({ menu_item_id: l.item.id, portion: l.portion, quantity: l.quantity }));
+            const onSaved = (count: number) => setDraft((lines) => lines.slice(count));
+            if (order) await api.addOrderItems(order.id, items, onSaved);
+            else if (table !== undefined) await api.submitTableDraft(restaurantId, table, null, items, onSaved);
+            else if (isNewTakeaway) {
+                const saved = await api.createTakeawayOrder(restaurantId, {
+                    items,
+                    customer_name: customerName.trim() || null,
+                    customer_phone: customerPhone.trim() || null,
+                    customer_email: customerEmail.trim() || null,
+                });
+                void navigate(`${backHref}/${saved.id}`);
+            }
         } catch (err) {
             setSendError((err as Error).message);
         } finally {
-            await active.reload();
+            if (!isNewTakeaway) await active.reload();
             setIsSending(false);
         }
     };
 
     const showSavedOrder = (id: number) => {
-        if (savedOrderId === String(id)) void active.reload();
+        if (isTakeaway || savedOrderId === String(id)) void active.reload();
         else setSearchParams({ order: String(id) }, { replace: true });
     };
 
@@ -282,19 +369,22 @@ const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table
     };
 
     if (order && bill?.settled) {
-        return <Receipt order={order} bill={bill} itemName={itemName} backHref={backHref} />;
+        return <Receipt order={order} bill={bill} itemName={itemName} backHref={backHref} backLabel={backLabel} />;
     }
 
     const error = restaurant.error ?? menu.error ?? active.error;
 
     return (
         <>
-            <Button href={backHref} color="link-gray" size="sm" iconLeading={ArrowLeft} className="mb-6">
-                All tables
+            <Button href={isNewTakeaway ? `/restaurants/${restaurantId}/tables` : backHref} color="link-gray" size="sm" iconLeading={ArrowLeft} className="mb-6">
+                {isNewTakeaway ? "All tables" : backLabel}
             </Button>
             <PageHeader
-                title={r && !isKnownTable && !active.isLoading ? "Table not found" : `Table ${table}`}
-                description={r && (order ? `${r.name} · Order #${order.id}` : r.name)}
+                title={isTakeaway ? "Takeaway order" : r && !isKnownOrderContext && !active.isLoading ? "Table not found" : `Table ${table}`}
+                description={r && (order ? `${r.name} ? ${isTakeaway ? `Pickup #${order.pickup_number}` : `Order #${order.id}`}` : `${r.name} ? ${r.location}`)}
+                actions={isNewTakeaway && r && (
+                    <TakeawayOrderLookup restaurantId={restaurantId} isDisabled={isSending} isFinding={isFinding} setIsFinding={setIsFinding} />
+                )}
             />
             {error && (
                 <div className="mb-6">
@@ -302,7 +392,8 @@ const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table
                 </div>
             )}
 
-            {isKnownTable && (
+            {isTakeaway && !isNewTakeaway && active.isLoading && !order && <p role="status" className="text-sm text-tertiary">Loading order…</p>}
+            {isKnownOrderContext && (
                 <div className={canAdd ? "grid grid-cols-1 items-start gap-6 max-lg:pb-20 lg:grid-cols-5" : "mx-auto max-w-2xl"}>
                     {/* Menu */}
                     {canAdd && (
@@ -332,7 +423,7 @@ const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table
                                                             color="secondary"
                                                             iconLeading={Plus}
                                                             aria-label={`Add ${item.name} ${portionName(portion)}`.trim()}
-                                                            isDisabled={isSending || isCheckingOut}
+                                                            isDisabled={isSending || isFinding || isCheckingOut}
                                                             onClick={() => change(item, portion, 1)}
                                                         >
                                                             {`${portionName(portion)} ${formatRupees(price)}`.trim()}
@@ -368,7 +459,7 @@ const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table
                                                     color="secondary"
                                                     icon={Minus}
                                                     tooltip="One less"
-                                                    isDisabled={isSending}
+                                                    isDisabled={isSending || isFinding}
                                                     onClick={() => change(l.item, l.portion, -1)}
                                                 />
                                                 <span className="w-7 text-center font-semibold text-primary tabular-nums">{l.quantity}</span>
@@ -377,14 +468,21 @@ const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table
                                                     color="secondary"
                                                     icon={Plus}
                                                     tooltip="One more"
-                                                    isDisabled={isSending}
+                                                    isDisabled={isSending || isFinding}
                                                     onClick={() => change(l.item, l.portion, 1)}
                                                 />
                                             </span>
                                         </li>
                                     ))}
                                 </ul>
-                                <Button size="md" isLoading={isSending} showTextWhileLoading onClick={() => void send()}>
+                                {isNewTakeaway && (
+                                    <div className="flex flex-col gap-3">
+                                        <Input label="Customer name (optional)" value={customerName} onChange={setCustomerName} isDisabled={isSending || isFinding} />
+                                        <Input label="Phone (optional)" type="tel" value={customerPhone} onChange={setCustomerPhone} isDisabled={isSending || isFinding} />
+                                        <Input label="Email (optional)" type="email" value={customerEmail} onChange={setCustomerEmail} isDisabled={isSending || isFinding} />
+                                    </div>
+                                )}
+                                <Button size="md" isLoading={isSending} isDisabled={isFinding} showTextWhileLoading onClick={() => void send()}>
                                     {`${order ? "Add items" : "Start order"} · ${formatRupees(draftTotal)}`}
                                 </Button>
                             </div>
@@ -414,14 +512,24 @@ const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table
                                             </div>
                                             <span className="font-medium text-primary tabular-nums">{formatRupees(lineTotal(i))}</span>
                                             {canEdit && (
-                                                <ButtonUtility
-                                                    size="xs"
-                                                    color="tertiary"
-                                                    icon={Trash01}
-                                                    tooltip={`Remove ${itemName(i.menu_item_id)}`}
-                                                    isDisabled={isSending || isCheckingOut}
-                                                    onClick={() => setRemoving(i)}
-                                                />
+                                                <div className="flex shrink-0 gap-1">
+                                                    <ButtonUtility
+                                                        size="xs"
+                                                        color="tertiary"
+                                                        icon={Edit01}
+                                                        tooltip={`Change quantity of ${itemName(i.menu_item_id)}`}
+                                                        isDisabled={isSending || isCheckingOut}
+                                                        onClick={() => setEditingQuantity(i)}
+                                                    />
+                                                    <ButtonUtility
+                                                        size="xs"
+                                                        color="tertiary"
+                                                        icon={Trash01}
+                                                        tooltip={`Remove ${itemName(i.menu_item_id)}`}
+                                                        isDisabled={isSending || isCheckingOut}
+                                                        onClick={() => setRemoving(i)}
+                                                    />
+                                                </div>
                                             )}
                                         </li>
                                     ))}
@@ -437,14 +545,16 @@ const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table
                                             <Button size="sm" color="secondary" isDisabled={isSending || isCheckingOut} onClick={() => setAction("promo")}>
                                                 Promo code
                                             </Button>
-                                            <Button
-                                                size="sm"
-                                                color="secondary"
-                                                isDisabled={isSending || isCheckingOut || draft.length > 0 || (r?.table_count ?? 0) < 2}
-                                                onClick={() => setAction("transfer")}
-                                            >
-                                                Transfer table
-                                            </Button>
+                                            {!isTakeaway && (
+                                                <Button
+                                                    size="sm"
+                                                    color="secondary"
+                                                    isDisabled={isSending || isCheckingOut || draft.length > 0 || (r?.table_count ?? 0) < 2}
+                                                    onClick={() => setAction("transfer")}
+                                                >
+                                                    Transfer table
+                                                </Button>
+                                            )}
                                             <Button
                                                 size="sm"
                                                 color="link-destructive"
@@ -470,7 +580,7 @@ const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table
                                         size="lg"
                                         isDisabled={active.isLoading || !!active.error}
                                         onClick={() => {
-                                            if (!savedOrderId) showSavedOrder(order.id);
+                                            if (!isTakeaway && !savedOrderId) showSavedOrder(order.id);
                                             setIsPaying(true);
                                         }}
                                     >
@@ -506,9 +616,18 @@ const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table
                     onRemoved={() => void active.reload()}
                 />
             )}
+            {order && editingQuantity && bill?.status === "in_progress" && (
+                <OrderQuantityModal
+                    orderId={order.id}
+                    item={editingQuantity}
+                    itemName={itemName(editingQuantity.menu_item_id)}
+                    onClose={() => setEditingQuantity(undefined)}
+                    onSaved={() => void active.reload()}
+                />
+            )}
             {order && bill?.status === "checked_out" && !bill.settled && isPaying && (
                 <PaymentModal
-                    tableNumber={table}
+                    orderLabel={orderLabel(order)}
                     bill={bill}
                     onClose={() => setIsPaying(false)}
                     onPaid={() => showSavedOrder(order.id)}
@@ -524,7 +643,7 @@ const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table
                     onClose={() => setAction(undefined)}
                     onSaved={(destination) => {
                         if (action === "transfer") void navigate(`${backHref}/${destination}`, { replace: true });
-                        else if (action === "abandon") void navigate(backHref);
+                        else if (action === "abandon" && !isTakeaway) void navigate(backHref);
                         else void active.reload();
                     }}
                 />

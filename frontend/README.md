@@ -31,6 +31,8 @@ The CSV scenarios use Cucumber and run on Node.js 22, 24, or 26 and newer. The s
 | `/restaurants/:id` | Restaurant profile, assigned menus, assign / create-and-assign menu | `GET /restaurants/{id}`, `GET /restaurants/{id}/menus`, `POST /menus`, `POST /restaurants/{id}/menus/{menu_id}` |
 | `/restaurants/:id/tables` | Table grid for a restaurant, with occupied tables and unpaid checkouts | `GET /restaurants/{id}/tables/orders/current` |
 | `/restaurants/:id/tables/:table` | Draft and manage a table order, transfer or abandon it, finalize its bill, and record payment | [Dine-in order and billing APIs](../features/orders.md#fastapi-endpoints) |
+| `/restaurants/:id/takeaway` | Start a takeaway order or find a saved one by its pickup number | [Order APIs](../features/orders.md#fastapi-endpoints) |
+| `/restaurants/:id/takeaway/:orderId` | Edit items and customer details, apply a promo code, abandon the order, finalize its bill, and record payment | [Order and billing APIs](../features/orders.md#fastapi-endpoints) |
 | `/menus` | Menu catalog with item count, brand and where each menu is served | `GET /restaurants/{id}/menus`, `GET /menus/{id}`, `POST /menus` |
 | `/menus/:id` | Menu items grouped by category; add / edit items with portion prices; CSV import & export | `GET /menus/{id}`, `POST /menus/{id}/items`, `PATCH /menu-items/{id}`, `POST /menus/{id}/items/batch` |
 | `/staff` | Users, roles and restaurant allocation (admin) | `GET /users`, `POST /users`, `PATCH /users/{id}` |

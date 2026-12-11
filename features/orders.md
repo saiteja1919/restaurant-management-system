@@ -13,6 +13,10 @@
 
 Placing an order saves it and its items in the database with status `in_progress`. Captains can edit customer details, items, and the promo code while the order is in progress. Captains must give a nonblank reason to mark an order `abandoned` before checkout and can revise the reason afterward. The abandoned order keeps its items, order ID, and pickup or table number for reference. Finalizing the bill changes the order status to `checked_out` and locks order and promo edits. See [checkout and payment](checkout-and-payment.md) for bill finalization.
 
+## Takeaway screen
+
+From a location's **Tables** page, choose **Takeaway order**. Starting an order or finding it by pickup number opens the saved order in the order editor. While it is in progress, staff can add or remove items, change quantities, update customer details, apply or clear a promo code, or abandon the order with a reason. Staff can finalize the bill and record payment from the same screen.
+
 ## Dine-in tables
 
 - Each location uses table numbers from `1` through its configured `table_count` for new orders and transfers.
@@ -45,7 +49,7 @@ The order ID is unique across the database. Each restaurant location issues its 
 | `GET /restaurants/{restaurant_id}/tables/{table_number}/orders/current` | Retrieve the active order for the table. Returns `404` when there is no active order. |
 | `GET /restaurants/{restaurant_id}/tables/orders/current` | List occupied tables at the location with the order ID, status, item count, and subtotal for each table. |
 | `GET /orders/{order_id}` | Retrieve the saved order by its primary key, including its status and current items. The frontend can use the `id` returned by order creation, pickup lookup, or table lookup. |
-| `GET /orders/{order_id}/billing` | Read a dine-in order's subtotal, discount, amount due, settlement state, and payment if recorded. |
+| `GET /orders/{order_id}/billing` | Read an order's subtotal, discount, amount due, settlement state, and payment if recorded. |
 | `GET /orders/{order_id}/menu-item-names` | Look up names by menu item ID for the order's current lines, including discontinued items. Requires access to the order. |
 | `PATCH /orders/{order_id}` | Update the supplied `customer_name`, `customer_phone`, or `customer_email` fields on an in-progress order. Use `null` or blank text to clear a field. Omitted fields keep their saved values. Returns `204` with an empty body. |
 | `PATCH /orders/{order_id}/table` | Move an in-progress dine-in order to the supplied `table_number` at the same restaurant. Returns `204`, `409` for an occupied destination or an order that cannot be transferred, and `422` for an invalid table number. |

@@ -97,14 +97,25 @@ export interface OrderCustomer {
     customer_email: string | null;
 }
 
-export interface TableOrder extends OrderCustomer {
+export interface Order extends OrderCustomer {
     id: number;
     restaurant_id: number;
-    type: "dine_in";
+    type: "dine_in" | "takeaway";
     status: OrderStatus;
-    table_number: number;
+    pickup_number: number | null;
+    table_number: number | null;
     abandonment_reason: string | null;
     items: OrderLine[];
+}
+
+export interface TableOrder extends Order {
+    type: "dine_in";
+    table_number: number;
+}
+
+export interface TakeawayOrder extends Order {
+    type: "takeaway";
+    table_number: null;
 }
 
 export interface TableOrderSummary {
@@ -138,7 +149,7 @@ interface FinalizedBill {
     settled: boolean;
 }
 
-export interface TableOrderBilling extends FinalizedBill {
+export interface OrderBilling extends FinalizedBill {
     status: OrderStatus;
     payment: Payment | null;
 }
@@ -219,6 +230,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     return body as T;
 }
 
+async function addOrderItems(orderId: number, items: OrderLineInput[], onSaved: (count: number) => void) {
+    for (const item of items) {
+        await request<OrderLine>(`/orders/${orderId}/items`, { method: "POST", body: JSON.stringify(item) });
+        onSaved(1);
+    }
+}
+
 export const api = {
     login: (username: string, password: string) =>
         request<LoginResult>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
@@ -258,9 +276,14 @@ export const api = {
             throw error;
         }
     },
-    getTableOrder: (orderId: number) => request<TableOrder>(`/orders/${orderId}`),
-    getOrderBilling: (orderId: number) => request<TableOrderBilling>(`/orders/${orderId}/billing`),
+    getOrder: (orderId: number) => request<Order>(`/orders/${orderId}`),
+    createTakeawayOrder: (restaurantId: number, input: { items: OrderLineInput[] } & Partial<OrderCustomer>) =>
+        request<TakeawayOrder>(`/restaurants/${restaurantId}/orders`, { method: "POST", body: JSON.stringify(input) }),
+    getOrderByPickup: (restaurantId: number, pickupNumber: number) =>
+        request<Order>(`/restaurants/${restaurantId}/orders/${pickupNumber}`),
+    getOrderBilling: (orderId: number) => request<OrderBilling>(`/orders/${orderId}/billing`),
     getOrderItemNames: (orderId: number) => request<Record<number, string>>(`/orders/${orderId}/menu-item-names`),
+    addOrderItems,
     async submitTableDraft(
         restaurantId: number, tableNumber: number, orderId: number | null, items: OrderLineInput[], onSaved: (count: number) => void,
     ) {
@@ -272,10 +295,7 @@ export const api = {
             onSaved(items.length);
             return;
         }
-        for (const item of items) {
-            await request<OrderLine>(`/orders/${orderId}/items`, { method: "POST", body: JSON.stringify(item) });
-            onSaved(1);
-        }
+        await addOrderItems(orderId, items, onSaved);
     },
     updateOrderCustomer: (orderId: number, details: OrderCustomer) =>
         request<void>(`/orders/${orderId}`, { method: "PATCH", body: JSON.stringify(details) }),
