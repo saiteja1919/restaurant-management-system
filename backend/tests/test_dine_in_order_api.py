@@ -9,7 +9,9 @@ from test_takeaway_order_api import (
     create_sandwich,
     customer_details,
     get_order,
+    lookup_invoice,
     order_line,
+    place_half_sandwich_order,
     register_promo_code,
 )
 
@@ -74,13 +76,13 @@ def open_first_order(captain, restaurant_id, sandwich):
     return response.json()
 
 
-@then("the order is in progress with table number 1 and no pickup number or customer details")
+@then("the order is in progress with table number 1, an invoice number, and no customer details")
 def verify_dine_in_order(order, restaurant_id):
     assert order["restaurant_id"] == restaurant_id
     assert order["type"] == "dine_in"
     assert order["status"] == "in_progress"
     assert order["table_number"] == 1
-    assert order.get("pickup_number") is None
+    assert isinstance(order["invoice_number"], int) and order["invoice_number"] > 0
     assert customer_details(order) == {"name": None, "phone": None, "email": None}
 
 
@@ -103,6 +105,44 @@ def verify_order_items(captain, restaurant_id):
     response = current_order(captain, restaurant_id)
     assert response.status_code == 200, response.text
     assert {item["portion"] for item in response.json()["items"]} == {"Half", "Full"}
+
+
+@given("the captain has placed a takeaway order at this location", target_fixture="takeaway_order")
+def place_takeaway_first(captain, restaurant_id, sandwich):
+    return place_half_sandwich_order(captain, restaurant_id, sandwich, "Anjali Rao")
+
+
+@when("the captain opens an order at table 1", target_fixture="order")
+def open_dine_in_after_takeaway(captain, restaurant_id, sandwich):
+    return open_first_order(captain, restaurant_id, sandwich)
+
+
+@then("both orders have consecutive invoice numbers")
+def verify_shared_invoice_sequence(takeaway_order, order):
+    assert order["invoice_number"] == takeaway_order["invoice_number"] + 1
+
+
+@then("the dine-in order keeps table number 1")
+def verify_dine_in_table_number(order):
+    assert order["type"] == "dine_in"
+    assert order["table_number"] == 1
+
+
+@then("the invoice number lookup shows the dine-in order")
+def verify_dine_in_invoice_lookup(captain, restaurant_id, order):
+    response = lookup_invoice(captain, restaurant_id, order["invoice_number"])
+    assert response.status_code == 200, response.text
+    assert response.json() == order
+
+
+@when("the captain places another takeaway order at this location", target_fixture="next_takeaway_order")
+def place_takeaway_after_dine_in(captain, restaurant_id, sandwich):
+    return place_half_sandwich_order(captain, restaurant_id, sandwich, "Ravi Shah")
+
+
+@then("its invoice number immediately follows the dine-in invoice number")
+def verify_next_takeaway_invoice(order, next_takeaway_order):
+    assert next_takeaway_order["invoice_number"] == order["invoice_number"] + 1
 
 
 @then(parsers.parse("the new order request returns {status:d}"))

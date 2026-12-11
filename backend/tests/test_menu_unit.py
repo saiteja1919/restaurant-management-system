@@ -174,7 +174,7 @@ def test_unassign_rejects_a_menu_used_by_an_unpaid_bill_and_keeps_assignment():
                 restaurant_id=restaurant.id,
                 type="takeaway",
                 status=OrderStatus.CHECKED_OUT,
-                pickup_number=1,
+                invoice_number=1,
                 customer_name="Guest",
             )
             session.add(order)

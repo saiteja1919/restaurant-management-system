@@ -6,10 +6,19 @@ Feature: Take and settle orders by table
 
   Scenario: Place a table order and retrieve it by table or order ID
     Given the captain has opened an order at table 1
-    Then the order is in progress with table number 1 and no pickup number or customer details
+    Then the order is in progress with table number 1, an invoice number, and no customer details
     And table 1 and the order ID both show the saved order
     When the captain adds another item by order ID
     Then table 1 shows both order lines
+
+  Scenario: Share the location invoice sequence between takeaway and dine-in orders
+    Given the captain has placed a takeaway order at this location
+    When the captain opens an order at table 1
+    Then both orders have consecutive invoice numbers
+    And the dine-in order keeps table number 1
+    And the invoice number lookup shows the dine-in order
+    When the captain places another takeaway order at this location
+    Then its invoice number immediately follows the dine-in invoice number
 
   Scenario: Keep one active order per table
     Given the captain has opened an order at table 1

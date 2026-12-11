@@ -26,8 +26,8 @@ const portionName = (portion: string) => (portion === "standard" ? "" : portion)
 const lineTotal = (item: OrderLine) => fromPaise(toPaise(item.unit_price) * item.quantity);
 const paymentLabels = { card: "Card", upi: "UPI", cash: "Cash" };
 
-const orderLabel = (order: Order) =>
-    order.table_number === null ? `Takeaway · Pickup #${order.pickup_number}` : `Table ${order.table_number} · Order #${order.id}`;
+const invoiceLabel = (order: Order) =>
+    `${order.table_number === null ? "Takeaway" : `Table ${order.table_number}`} · Invoice #${order.invoice_number}`;
 
 const Receipt = ({ order, bill, itemName, backHref, backLabel }: {
     order: Order;
@@ -41,7 +41,7 @@ const Receipt = ({ order, bill, itemName, backHref, backLabel }: {
             <CheckCircle className="size-10 text-fg-success-primary" aria-hidden="true" />
             <h1 className="text-xl font-semibold text-primary">{bill.payment ? `${formatRupees(bill.payment.amount)} received` : "Order settled"}</h1>
             <p className="text-sm text-tertiary">{bill.payment ? paymentLabels[bill.payment.method] : "Zero balance"}</p>
-            <p className="text-sm text-tertiary">{orderLabel(order)}</p>
+            <p className="text-sm text-tertiary">{invoiceLabel(order)}</p>
             <p className="text-sm text-tertiary">{[order.customer_name, order.customer_phone, order.customer_email].filter(Boolean).join(" · ")}</p>
         </div>
         <ul className="divide-y divide-secondary border-y border-secondary">
@@ -381,7 +381,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
             </Button>
             <PageHeader
                 title={isTakeaway ? "Takeaway order" : r && !isKnownOrderContext && !active.isLoading ? "Table not found" : `Table ${table}`}
-                description={r && (order ? `${r.name} · ${isTakeaway ? `Pickup #${order.pickup_number}` : `Order #${order.id}`}` : `${r.name} · ${r.location}`)}
+                description={r && (order ? `${r.name} · Invoice #${order.invoice_number}` : `${r.name} · ${r.location}`)}
                 actions={isNewTakeaway && r && (
                     <TakeawayOrderLookup restaurantId={restaurantId} isDisabled={isSending} isFinding={isFinding} setIsFinding={setIsFinding} />
                 )}
@@ -627,7 +627,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
             )}
             {order && bill?.status === "checked_out" && !bill.settled && isPaying && (
                 <PaymentModal
-                    orderLabel={orderLabel(order)}
+                    orderLabel={invoiceLabel(order)}
                     bill={bill}
                     onClose={() => setIsPaying(false)}
                     onPaid={() => showSavedOrder(order.id)}

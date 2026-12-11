@@ -8,7 +8,7 @@ Feature: Place and edit takeaway orders
 
   Scenario: Place and view a takeaway order for two Half paneer sandwiches
     When captains place a takeaway order at Central for two Half paneer sandwiches for customer "Anjali Rao"
-    And captains view the saved order at Central by its pickup number
+    And captains view the saved order at Central by its invoice number
     Then the viewed order belongs to Central and is an in-progress takeaway order
     And the order contains two Half paneer sandwiches at ₹99.50 each
     And the order has customer name "Anjali Rao" and no phone number or email
@@ -19,7 +19,7 @@ Feature: Place and edit takeaway orders
       """
       <customer fields>
       """
-    And captains view the saved order at Central by its pickup number
+    And captains view the saved order at Central by its invoice number
     Then the viewed order belongs to Central and is an in-progress takeaway order
     And the order has no customer details
     And the stored customer name is null
@@ -29,7 +29,7 @@ Feature: Place and edit takeaway orders
       {"customer_name": "Anjali Shah", "customer_phone": "+919876543210", "customer_email": "anjali@example.com"}
       """
     Then the customer update succeeds with no response body
-    And the saved order keeps its original pickup number and items
+    And the saved order keeps its original invoice number and items
     And the saved customer is "Anjali Shah" with phone "+919876543210" and email "anjali@example.com"
 
     Examples:
@@ -55,7 +55,7 @@ Feature: Place and edit takeaway orders
       {"customer_name": "Anjali Shah", "customer_phone": "+919876543210", "customer_email": "anjali@example.com"}
       """
     Then the customer update succeeds with no response body
-    And the saved order keeps its original pickup number and items
+    And the saved order keeps its original invoice number and items
     And the saved customer is "Anjali Shah" with phone "+919876543210" and email "anjali@example.com"
 
   @takeaway_customer_details
@@ -76,7 +76,7 @@ Feature: Place and edit takeaway orders
       {"customer_name": <name>}
       """
     Then the customer update succeeds with no response body
-    And the saved order keeps its original pickup number and items
+    And the saved order keeps its original invoice number and items
     And the saved name is empty and the order keeps its phone number and email
     And the stored customer name is null
 
@@ -94,18 +94,18 @@ Feature: Place and edit takeaway orders
       {"customer_name": "Anjali Shah"}
       """
     Then the customer update is rejected with status 409
-    When captains view the saved order at Central by its pickup number
+    When captains view the saved order at Central by its invoice number
     Then the order has customer name "Anjali Rao" and no phone number or email
 
-  Scenario: Assign pickup numbers independently for each restaurant location
+  Scenario: Assign invoice numbers independently for each restaurant location
     Given Central has an in-progress takeaway order for two Half paneer sandwiches
     And the Riverside location of Paneer House also uses the Lunch menu
     When captains place the first takeaway order at Riverside for customer "Anjali Rao"
     And captains place another takeaway order at Central for customer "Anjali Rao"
-    Then the first order at each location has pickup number 1 and a distinct order ID
-    And the second Central order has a higher pickup number than the first
-    And viewing pickup number 1 at each location shows that location's order
-    And the second Central pickup number cannot be found at Riverside
+    Then the first order at each location has invoice number 1 and a distinct order ID
+    And the second Central order has a higher invoice number than the first
+    And viewing invoice number 1 at each location shows that location's order
+    And the second Central invoice number cannot be found at Riverside
 
   Scenario Outline: Reject an invalid takeaway order request
     When captains try to place a takeaway order at Central with <invalid input>
@@ -147,22 +147,22 @@ Feature: Place and edit takeaway orders
     Given Central has an in-progress takeaway order for two Half paneer sandwiches
     When captains mark that order as abandoned with reason "Customer left before checkout"
     And captains change the Lunch price of a Half paneer sandwich to ₹110.00
-    Then the saved order is abandoned and keeps its original pickup number
+    Then the saved order is abandoned and keeps its original invoice number
     And the order contains two Half paneer sandwiches at ₹99.50 each
     And Lunch immediately lists the Half paneer sandwich at ₹110.00
     When captains place another takeaway order at Central for customer "Anjali Rao"
-    Then the second Central order has a higher pickup number than the first
+    Then the second Central order has a higher invoice number than the first
 
   @takeaway_abandonment_reason
   Scenario: Update the reason on an already abandoned takeaway order
     Given Central has an in-progress takeaway order for two Half paneer sandwiches
     When captains mark that order as abandoned with reason "Customer left before checkout"
-    And captains view the saved order at Central by its pickup number
+    And captains view the saved order at Central by its invoice number
     Then the viewed order is abandoned and shows the reason "Customer left before checkout"
     When captains edit the abandonment reason to "Customer changed plans"
-    And captains view the saved order at Central by its pickup number
+    And captains view the saved order at Central by its invoice number
     Then the viewed order is abandoned and shows the reason "Customer changed plans"
-    And the saved order is abandoned and keeps its original pickup number
+    And the saved order is abandoned and keeps its original invoice number
     And the order contains two Half paneer sandwiches at ₹99.50 each
 
   @takeaway_abandonment_reason
@@ -170,7 +170,7 @@ Feature: Place and edit takeaway orders
     Given Central has an in-progress takeaway order for two Half paneer sandwiches
     When captains try to abandon the order with <reason input>
     Then the abandonment request is rejected as invalid
-    When captains view the saved order at Central by its pickup number
+    When captains view the saved order at Central by its invoice number
     Then the viewed order belongs to Central and is an in-progress takeaway order
 
     Examples:
@@ -204,7 +204,7 @@ Feature: Place and edit takeaway orders
     And captains remove the entire Half paneer sandwich entry
     And captains check out the order with total "175.00"
     Then the bill contains only one Full paneer sandwich and totals ₹175.00
-    And the saved order is checked out and keeps its original pickup number
+    And the saved order is checked out and keeps its original invoice number
     And the order's stored status is checked out
     And captains cannot change or abandon the checked-out order
 
@@ -231,7 +231,7 @@ Feature: Place and edit takeaway orders
     When captains mark that order as abandoned with reason "Customer left before checkout"
     And captains check out the order with total "199.00"
     Then checkout is rejected
-    And the saved order is abandoned and keeps its original pickup number
+    And the saved order is abandoned and keeps its original invoice number
 
   @takeaway_checkout
   Scenario: Reject checkout for a takeaway order with no remaining lines
@@ -239,7 +239,7 @@ Feature: Place and edit takeaway orders
     When captains remove the Half paneer sandwich line without a comment
     And captains check out the order with total "0.00"
     Then checkout is rejected
-    When captains view the saved order at Central by its pickup number
+    When captains view the saved order at Central by its invoice number
     Then the viewed order belongs to Central and is an in-progress takeaway order
 
   @takeaway_checkout
@@ -247,7 +247,7 @@ Feature: Place and edit takeaway orders
     Given Central has an in-progress takeaway order for two Half paneer sandwiches
     When captains check out without an order total
     Then the checkout request is rejected as invalid
-    When captains view the saved order at Central by its pickup number
+    When captains view the saved order at Central by its invoice number
     Then the viewed order belongs to Central and is an in-progress takeaway order
 
   @takeaway_checkout
@@ -256,7 +256,7 @@ Feature: Place and edit takeaway orders
     When captains change the Half paneer sandwich quantity to 1
     And captains check out the order with total "199.00"
     Then checkout is rejected
-    When captains view the saved order at Central by its pickup number
+    When captains view the saved order at Central by its invoice number
     Then the viewed order belongs to Central and is an in-progress takeaway order
 
   @takeaway_checkout
@@ -422,7 +422,7 @@ Feature: Place and edit takeaway orders
     And captains have applied the promo code "LUNCH50"
     When captains check out the order with total "199.00"
     Then the checkout request is rejected as invalid
-    When captains view the saved order at Central by its pickup number
+    When captains view the saved order at Central by its invoice number
     Then the viewed order belongs to Central and is an in-progress takeaway order
 
   @takeaway_payment
@@ -458,5 +458,5 @@ Feature: Place and edit takeaway orders
     Given Central has an in-progress takeaway order for two Half paneer sandwiches
     When captains record a "cash" payment of ₹199.00
     Then the payment request is rejected with status 409
-    When captains view the saved order at Central by its pickup number
+    When captains view the saved order at Central by its invoice number
     Then the viewed order belongs to Central and is an in-progress takeaway order

@@ -201,7 +201,7 @@ class Order(BaseModel):
     restaurant_id: int
     type: Literal["takeaway", "dine_in"]
     status: OrderStatus
-    pickup_number: int | None
+    invoice_number: int
     table_number: int | None
     customer_name: str | None
     customer_phone: str | None
@@ -265,11 +265,12 @@ class OrderBilling(BaseModel):
 class _OrderRow(Base):
     __tablename__ = "orders"
     __table_args__ = (
-        UniqueConstraint("restaurant_id", "pickup_number"),
+        UniqueConstraint("restaurant_id", "invoice_number"),
         Index("ix_orders_restaurant_table", "restaurant_id", "table_number"),
+        CheckConstraint("invoice_number > 0", name="ck_orders_invoice_number"),
         CheckConstraint(
-            "(type = 'takeaway' AND pickup_number IS NOT NULL AND table_number IS NULL) OR "
-            "(type = 'dine_in' AND pickup_number IS NULL AND table_number IS NOT NULL AND table_number > 0)",
+            "(type = 'takeaway' AND table_number IS NULL) OR "
+            "(type = 'dine_in' AND table_number IS NOT NULL AND table_number > 0)",
             name="ck_orders_type_and_lookup",
         ),
     )
@@ -288,7 +289,7 @@ class _OrderRow(Base):
         ),
         default=OrderStatus.IN_PROGRESS,
     )
-    pickup_number: Mapped[int | None] = mapped_column(BigInteger)
+    invoice_number: Mapped[int] = mapped_column(BigInteger, nullable=False)
     table_number: Mapped[int | None] = mapped_column(BigInteger)
     customer_name: Mapped[str | None]
     customer_phone: Mapped[str | None]
@@ -351,11 +352,85 @@ class _OrderItemRow(Base):
     removal_comment: Mapped[str | None]
 
 
-class _RestaurantPickupCounterRow(Base):
-    __tablename__ = "restaurant_pickup_counters"
+class _RestaurantInvoiceCounterRow(Base):
+    __tablename__ = "restaurant_invoice_counters"
 
     restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"), primary_key=True)
-    last_pickup_number: Mapped[int] = mapped_column(BigInteger)
+    last_invoice_number: Mapped[int] = mapped_column(BigInteger)
+
+
+def migrate_order_invoice_numbers(engine: Engine) -> None:
+    """Replace the old takeaway-only field while preserving saved orders and their lines."""
+    if engine.dialect.name != "sqlite":
+        return
+
+    with engine.connect() as connection:
+        if connection.exec_driver_sql("PRAGMA table_info(orders)").first() is None:
+            return
+
+        # Rebuilding the parent table must leave its child rows in place.
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        connection.commit()
+        try:
+            with connection.begin():
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
+                columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(orders)")}
+                if "pickup_number" in columns:
+                    connection.exec_driver_sql(
+                        """
+                        CREATE TABLE orders_invoice_migration (
+                            id INTEGER PRIMARY KEY,
+                            restaurant_id INTEGER NOT NULL REFERENCES restaurants(id),
+                            type VARCHAR NOT NULL,
+                            status VARCHAR(11) NOT NULL
+                                CHECK (status IN ('in_progress', 'abandoned', 'checked_out')),
+                            invoice_number BIGINT NOT NULL CHECK (invoice_number > 0),
+                            table_number BIGINT,
+                            customer_name VARCHAR,
+                            customer_phone VARCHAR,
+                            customer_email VARCHAR,
+                            promo_code VARCHAR REFERENCES promo_codes(code),
+                            abandonment_reason VARCHAR,
+                            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                            UNIQUE (restaurant_id, invoice_number),
+                            CHECK ((type = 'takeaway' AND table_number IS NULL) OR
+                                   (type = 'dine_in' AND table_number IS NOT NULL AND table_number > 0))
+                        )
+                        """
+                    )
+                    connection.exec_driver_sql(
+                        """
+                        INSERT INTO orders_invoice_migration
+                            (id, restaurant_id, type, status, invoice_number, table_number, customer_name,
+                             customer_phone, customer_email, promo_code, abandonment_reason, created_at)
+                        SELECT id, restaurant_id, type, status,
+                               ROW_NUMBER() OVER (PARTITION BY restaurant_id ORDER BY created_at, id),
+                               table_number, customer_name, customer_phone, customer_email, promo_code,
+                               abandonment_reason, created_at
+                        FROM orders
+                        """
+                    )
+                    connection.exec_driver_sql("DROP TABLE orders")
+                    connection.exec_driver_sql("ALTER TABLE orders_invoice_migration RENAME TO orders")
+                    connection.exec_driver_sql("DROP TABLE IF EXISTS restaurant_pickup_counters")
+                    _RestaurantInvoiceCounterRow.__table__.create(connection, checkfirst=True)
+                    connection.exec_driver_sql(
+                        """
+                        INSERT INTO restaurant_invoice_counters (restaurant_id, last_invoice_number)
+                        SELECT restaurant_id, MAX(invoice_number) FROM orders GROUP BY restaurant_id
+                        ON CONFLICT (restaurant_id) DO UPDATE SET last_invoice_number =
+                            MAX(last_invoice_number, excluded.last_invoice_number)
+                        """
+                    )
+                    if connection.exec_driver_sql("PRAGMA foreign_key_check").first() is not None:
+                        raise RuntimeError("Invoice migration failed the database foreign key check")
+
+                # Recreate the table index even for databases migrated by the development draft.
+                for index in _OrderRow.__table__.indexes:
+                    index.create(connection, checkfirst=True)
+        finally:
+            connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+            connection.commit()
 
 
 class OrderResourceNotFound(LookupError):
@@ -424,14 +499,17 @@ class OrderRepository:
         self._menus = menus
 
     @staticmethod
-    def _next_pickup_number(session: Session, restaurant_id: int) -> int:
-        # The caller locks the restaurant before allocating its pickup number.
-        counter = session.get(_RestaurantPickupCounterRow, restaurant_id)
+    def _next_invoice_number(session: Session, restaurant_id: int) -> int:
+        # The caller locks the restaurant before allocating its invoice number.
+        counter = session.get(_RestaurantInvoiceCounterRow, restaurant_id)
         if counter is None:
-            counter = _RestaurantPickupCounterRow(restaurant_id=restaurant_id, last_pickup_number=0)
+            highest_used = session.scalar(
+                select(func.max(_OrderRow.invoice_number)).where(_OrderRow.restaurant_id == restaurant_id)
+            ) or 0
+            counter = _RestaurantInvoiceCounterRow(restaurant_id=restaurant_id, last_invoice_number=highest_used)
             session.add(counter)
-        counter.last_pickup_number += 1
-        return counter.last_pickup_number
+        counter.last_invoice_number += 1
+        return counter.last_invoice_number
 
     @staticmethod
     def _make_order_item(item: OrderItemInput, menu_prices: dict[int, dict[str, int]]) -> _OrderItemRow:
@@ -495,7 +573,7 @@ class OrderRepository:
             row = _OrderRow(
                 restaurant_id=restaurant_id,
                 type="takeaway" if table_number is None else "dine_in",
-                pickup_number=self._next_pickup_number(session, restaurant_id) if table_number is None else None,
+                invoice_number=self._next_invoice_number(session, restaurant_id),
                 table_number=table_number,
                 customer_name=order.customer_name,
                 customer_phone=order.customer_phone,
@@ -515,12 +593,12 @@ class OrderRepository:
     def get_order(self, order_id: int) -> Order:
         return self._load_order(self._order_query(order_id))
 
-    def get_order_by_pickup(self, restaurant_id: int, pickup_number: int) -> Order:
-        if not (1 <= restaurant_id <= SQLITE_INTEGER_MAX and 1 <= pickup_number <= SQLITE_INTEGER_MAX):
+    def get_order_by_invoice(self, restaurant_id: int, invoice_number: int) -> Order:
+        if not (1 <= restaurant_id <= SQLITE_INTEGER_MAX and 1 <= invoice_number <= SQLITE_INTEGER_MAX):
             raise OrderResourceNotFound("Order not found")
 
         query = select(_OrderRow).where(
-            _OrderRow.restaurant_id == restaurant_id, _OrderRow.pickup_number == pickup_number
+            _OrderRow.restaurant_id == restaurant_id, _OrderRow.invoice_number == invoice_number
         )
         return self._load_order(query)
 

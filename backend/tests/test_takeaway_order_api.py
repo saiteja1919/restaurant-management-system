@@ -128,34 +128,34 @@ def place_another_central_order(client, restaurant_menu, sandwich, name):
     return place_half_sandwich_order(client, restaurant_menu[0], sandwich, name)
 
 
-@then("the first order at each location has pickup number 1 and a distinct order ID")
-def verify_separate_pickup_sequences(order, riverside_order):
-    assert order["pickup_number"] == riverside_order["pickup_number"] == 1
+@then("the first order at each location has invoice number 1 and a distinct order ID")
+def verify_location_scoped_invoice_sequences(order, riverside_order):
+    assert order["invoice_number"] == riverside_order["invoice_number"] == 1
     assert order["id"] != riverside_order["id"]
 
 
-@then("the second Central order has a higher pickup number than the first")
-def verify_higher_pickup_number(order, second_central_order):
-    assert second_central_order["pickup_number"] > order["pickup_number"]
+@then("the second Central order has a higher invoice number than the first")
+def verify_higher_invoice_number(order, second_central_order):
+    assert second_central_order["invoice_number"] > order["invoice_number"]
 
 
-def lookup_pickup(client, restaurant_id, pickup_number):
-    return client.get(f"/restaurants/{restaurant_id}/orders/{pickup_number}")
+def lookup_invoice(client, restaurant_id, invoice_number):
+    return client.get(f"/restaurants/{restaurant_id}/orders/{invoice_number}")
 
 
-@then("viewing pickup number 1 at each location shows that location's order")
-def verify_pickup_lookup_per_location(client, restaurant_menu, riverside_id, order, riverside_order):
-    central = lookup_pickup(client, restaurant_menu[0], 1)
-    riverside = lookup_pickup(client, riverside_id, 1)
+@then("viewing invoice number 1 at each location shows that location's order")
+def verify_invoice_lookup_per_location(client, restaurant_menu, riverside_id, order, riverside_order):
+    central = lookup_invoice(client, restaurant_menu[0], 1)
+    riverside = lookup_invoice(client, riverside_id, 1)
     assert central.status_code == 200, central.text
     assert riverside.status_code == 200, riverside.text
     assert central.json()["id"] == order["id"]
     assert riverside.json()["id"] == riverside_order["id"]
 
 
-@then("the second Central pickup number cannot be found at Riverside")
-def verify_unknown_pickup_at_location(client, riverside_id, second_central_order):
-    response = lookup_pickup(client, riverside_id, second_central_order["pickup_number"])
+@then("the second Central invoice number cannot be found at Riverside")
+def verify_unknown_invoice_at_location(client, riverside_id, second_central_order):
+    response = lookup_invoice(client, riverside_id, second_central_order["invoice_number"])
     assert response.status_code == 404, response.text
 
 
@@ -165,9 +165,9 @@ def get_order(client, order_id):
     return response.json()
 
 
-@when("captains view the saved order at Central by its pickup number", target_fixture="viewed_order")
+@when("captains view the saved order at Central by its invoice number", target_fixture="viewed_order")
 def view_order(client, restaurant_menu, order):
-    response = lookup_pickup(client, restaurant_menu[0], order["pickup_number"])
+    response = lookup_invoice(client, restaurant_menu[0], order["invoice_number"])
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -256,11 +256,11 @@ def verify_customer_update(customer_update):
     assert customer_update.content == b""
 
 
-@then("the saved order keeps its original pickup number and items")
+@then("the saved order keeps its original invoice number and items")
 def verify_order_after_customer_update(client, order):
     saved = get_order(client, order["id"])
     assert saved["id"] == order["id"]
-    assert saved["pickup_number"] == order["pickup_number"]
+    assert saved["invoice_number"] == order["invoice_number"]
     assert saved["items"] == order["items"]
 
 
@@ -375,11 +375,11 @@ def abandon_order(client, order, reason):
     assert response.status_code == 204, response.text
 
 
-@then("the saved order is abandoned and keeps its original pickup number")
+@then("the saved order is abandoned and keeps its original invoice number")
 def verify_abandoned_order(client, order):
     saved = get_order(client, order["id"])
     assert saved["status"] == "abandoned"
-    assert saved["pickup_number"] == order["pickup_number"]
+    assert saved["invoice_number"] == order["invoice_number"]
 
 
 @then(parsers.parse('the viewed order is abandoned and shows the reason "{reason}"'))
@@ -415,7 +415,7 @@ def change_half_quantity(client, order, quantity):
 def verify_half_quantity(client, order, quantity):
     original_item = order["items"][0]
     saved = get_order(client, order["id"])
-    assert saved["pickup_number"] == order["pickup_number"]
+    assert saved["invoice_number"] == order["invoice_number"]
     assert saved["items"] == [{**original_item, "quantity": quantity}]
 
 
@@ -497,14 +497,14 @@ def verify_bill_lines(checkout, order, sandwich, total):
     assert line["id"] != order["items"][0]["id"]
 
 
-@then("the saved order is checked out and keeps its original pickup number")
+@then("the saved order is checked out and keeps its original invoice number")
 def verify_checked_out_order(client, order):
-    response = lookup_pickup(client, order["restaurant_id"], order["pickup_number"])
+    response = lookup_invoice(client, order["restaurant_id"], order["invoice_number"])
     assert response.status_code == 200, response.text
     saved = response.json()
     assert saved["id"] == order["id"]
     assert saved["status"] == "checked_out"
-    assert saved["pickup_number"] == order["pickup_number"]
+    assert saved["invoice_number"] == order["invoice_number"]
 
 
 @then("the order's stored status is checked out")

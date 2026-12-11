@@ -102,7 +102,7 @@ export interface Order extends OrderCustomer {
     restaurant_id: number;
     type: "dine_in" | "takeaway";
     status: OrderStatus;
-    pickup_number: number | null;
+    invoice_number: number;
     table_number: number | null;
     abandonment_reason: string | null;
     items: OrderLine[];
@@ -279,8 +279,8 @@ export const api = {
     getOrder: (orderId: number) => request<Order>(`/orders/${orderId}`),
     createTakeawayOrder: (restaurantId: number, input: { items: OrderLineInput[] } & Partial<OrderCustomer>) =>
         request<TakeawayOrder>(`/restaurants/${restaurantId}/orders`, { method: "POST", body: JSON.stringify(input) }),
-    getOrderByPickup: (restaurantId: number, pickupNumber: number) =>
-        request<Order>(`/restaurants/${restaurantId}/orders/${pickupNumber}`),
+    getOrderByInvoice: (restaurantId: number, invoiceNumber: number) =>
+        request<Order>(`/restaurants/${restaurantId}/orders/${invoiceNumber}`),
     getOrderBilling: (orderId: number) => request<OrderBilling>(`/orders/${orderId}/billing`),
     getOrderItemNames: (orderId: number) => request<Record<number, string>>(`/orders/${orderId}/menu-item-names`),
     addOrderItems,

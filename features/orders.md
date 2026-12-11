@@ -3,7 +3,7 @@
 ## Requirements
 
 - Billing starts once the menu and the restaurant ID are set up.
-- Takeaway and dine-in orders use the same order workflow. A takeaway order belongs to a restaurant and has a pickup number. A dine-in order belongs to a table at a restaurant. [Subscriptions](subscriptions.md) have their own workflow.
+- Takeaway and dine-in orders use the same order workflow. Every order gets an invoice number from an increasing sequence shared by both order types at its restaurant location. A takeaway order belongs to a restaurant; a dine-in order also belongs to a table. The invoice number is assigned when the order starts and remains its reference after checkout. [Subscriptions](subscriptions.md) have their own workflow.
 - Customers can order items from the restaurant's assigned menus. Each [menu item](menus.md) is priced by the selected portion.
 - Customer name, phone number, and email are independently optional. Empty and whitespace-only values are treated as absent.
 - Captains can place and manage orders at restaurants allocated to them, including adding, editing, or clearing customer details, adding items, changing quantities, and removing items. Adding an item requires no comment. Removal comments are optional.
@@ -11,11 +11,11 @@
 
 ## Order lifecycle
 
-Placing an order saves it and its items in the database with status `in_progress`. Captains can edit customer details, items, and the promo code while the order is in progress. Captains must give a nonblank reason to mark an order `abandoned` before checkout and can revise the reason afterward. The abandoned order keeps its items, order ID, and pickup or table number for reference. Finalizing the bill changes the order status to `checked_out` and locks order and promo edits. See [checkout and payment](checkout-and-payment.md) for bill finalization.
+Placing an order saves it and its items in the database with status `in_progress`. Captains can edit customer details, items, and the promo code while the order is in progress. Captains must give a nonblank reason to mark an order `abandoned` before checkout and can revise the reason afterward. The abandoned order keeps its items, order ID, invoice number, and (for dine-in) table number for reference. Finalizing the bill changes the order status to `checked_out` and locks order and promo edits. See [checkout and payment](checkout-and-payment.md) for bill finalization.
 
 ## Takeaway screen
 
-From a location's **Tables** page, choose **Takeaway order**. Starting an order or finding it by pickup number opens the saved order in the order editor. While it is in progress, staff can add or remove items, change quantities, update customer details, apply or clear a promo code, or abandon the order with a reason. Staff can finalize the bill and record payment from the same screen.
+From a location's **Tables** page, choose **Takeaway order**. Starting a takeaway order opens it in the order editor. **Find order** opens either order type by invoice number at the selected location. While an order is in progress, staff can add or remove items, change quantities, update customer details, apply or clear a promo code, or abandon the order with a reason. Staff can finalize the bill and record payment from the same screen.
 
 ## Dine-in tables
 
@@ -29,26 +29,28 @@ From a location's **Tables** page, choose **Takeaway order**. Starting an order 
 
 | Table | Columns | Constraints |
 | --- | --- | --- |
-| `orders` | `id`, `restaurant_id`, `type`, `status`, `pickup_number`, `table_number`, `customer_name`, `customer_phone`, `customer_email`, `promo_code`, `abandonment_reason`, `created_at` | `id` is the primary key. `restaurant_id` references `restaurants.id`. Type and lookup fields are checked together. A `takeaway` order has a pickup number and a `null` table number. A `dine_in` order has a positive table number and a `null` pickup number. The pair `(restaurant_id, pickup_number)` is unique and `(restaurant_id, table_number)` is indexed. Status is `in_progress`, `abandoned`, or `checked_out`. Customer name, phone, and email are nullable. The optional `promo_code` references `promo_codes.code`. |
+| `orders` | `id`, `restaurant_id`, `type`, `status`, `invoice_number`, `table_number`, `customer_name`, `customer_phone`, `customer_email`, `promo_code`, `abandonment_reason`, `created_at` | `id` is the primary key. `restaurant_id` references `restaurants.id`. Every order has an invoice number unique within its location. A `takeaway` order has a `null` table number. A `dine_in` order has a positive table number. The pair `(restaurant_id, invoice_number)` is unique and `(restaurant_id, table_number)` is indexed. Status is `in_progress`, `abandoned`, or `checked_out`. Customer name, phone, and email are nullable. The optional `promo_code` references `promo_codes.code`. |
 | `order_items` | `id`, `order_id`, `menu_item_id`, `portion`, `quantity`, `unit_price_paise`, `comment`, `removed`, `removal_comment` | `id` is the primary key. `order_id` references `orders.id` and `menu_item_id` references `menu_items.id`. Quantity is positive. The unit price records the menu price in whole paise when the line was added. Comments on additions and removals are nullable. Removed lines are kept so their comments are preserved. |
-| `restaurant_pickup_counters` | `restaurant_id`, `last_pickup_number` | `restaurant_id` is the primary key and references `restaurants.id`. The counter and new order are saved in the same transaction. |
+| `restaurant_invoice_counters` | `restaurant_id`, `last_invoice_number` | `restaurant_id` is the primary key and references `restaurants.id`. The sequence is shared by dine-in and takeaway orders at that location. The counter and new order are saved in the same transaction. |
 
 The existing restaurant IDs identify the locations. New order tables are created alongside the existing restaurant and menu tables. The stored unit price records what was used during order entry.
 
 ## Order numbers
 
-The order ID is unique across the database. Each restaurant location issues its own pickup tokens starting at `1`, keyed by its restaurant ID. Captains view orders at their allocated locations using pickup numbers. Each token is higher than the previous token issued at that location. Gaps are allowed. Once issued, a token stays with its order, including orders that are abandoned.
+The database order ID is unique across locations. Each restaurant location issues invoice numbers starting at `1`, keyed by its restaurant ID. Dine-in and takeaway orders consume numbers from the same sequence. Captains can look up orders at their allocated locations by invoice number. Numbers increase per location; gaps are allowed. Once issued, a number stays with its order, including orders that are abandoned.
+
+The startup migration replaces the old `pickup_number` column with `invoice_number` and assigns invoice numbers to all saved orders in creation order per location. It preserves existing orders and their lines, then continues each location's sequence from its highest assigned number.
 
 ## FastAPI endpoints
 
 | Endpoint | Behavior |
 | --- | --- |
-| `POST /restaurants/{restaurant_id}/orders` | Save a takeaway order with one or more lines and optional customer details. Each line supplies `menu_item_id`, `portion`, and `quantity`. Returns `201` with the order ID and pickup number. |
-| `GET /restaurants/{restaurant_id}/orders/{pickup_number}` | View the saved order at the selected restaurant location by its pickup number. Returns `404` if that location has no order with the number. |
-| `POST /restaurants/{restaurant_id}/tables/{table_number}/orders` | Save a dine-in order with the same request body as takeaway. Returns `201` with the order ID and table number. An occupied table returns `409` and an out-of-range table number returns `422`. |
+| `POST /restaurants/{restaurant_id}/orders` | Save a takeaway order with one or more lines and optional customer details. Each line supplies `menu_item_id`, `portion`, and `quantity`. Returns `201` with the order ID and invoice number. |
+| `GET /restaurants/{restaurant_id}/orders/{invoice_number}` | View the saved order of either type at the selected restaurant location by invoice number. Returns `404` if that location has no order with the number. |
+| `POST /restaurants/{restaurant_id}/tables/{table_number}/orders` | Save a dine-in order with the same request body as takeaway. Returns `201` with the order ID, invoice number, and table number. An occupied table returns `409` and an out-of-range table number returns `422`. |
 | `GET /restaurants/{restaurant_id}/tables/{table_number}/orders/current` | Retrieve the active order for the table. Returns `404` when there is no active order. |
 | `GET /restaurants/{restaurant_id}/tables/orders/current` | List occupied tables at the location with the order ID, status, item count, and subtotal for each table. |
-| `GET /orders/{order_id}` | Retrieve the saved order by its primary key, including its status and current items. The frontend can use the `id` returned by order creation, pickup lookup, or table lookup. |
+| `GET /orders/{order_id}` | Retrieve the saved order by its primary key, including its invoice number, status, and current items. The frontend can use the `id` returned by order creation, invoice lookup, or table lookup. |
 | `GET /orders/{order_id}/billing` | Read an order's subtotal, discount, amount due, settlement state, and payment if recorded. |
 | `GET /orders/{order_id}/menu-item-names` | Look up names by menu item ID for the order's current lines, including discontinued items. Requires access to the order. |
 | `PATCH /orders/{order_id}` | Update the supplied `customer_name`, `customer_phone`, or `customer_email` fields on an in-progress order. Use `null` or blank text to clear a field. Omitted fields keep their saved values. Returns `204` with an empty body. |

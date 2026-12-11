@@ -59,6 +59,7 @@ from orders import (
     OrderTableTransfer,
     PromoCodeInput,
     TableOrderSummary,
+    migrate_order_invoice_numbers,
 )
 from restaurants import Restaurant, RestaurantInput, RestaurantMenuRepository
 from users import (
@@ -79,6 +80,7 @@ async def lifespan(
 ) -> AsyncIterator[dict[str, object]]:
     engine = create_database_engine(DATABASE_URL)
     try:
+        migrate_order_invoice_numbers(engine)
         Base.metadata.create_all(engine)
         migrate_menu_items(engine)
         restaurants = RestaurantMenuRepository(engine)
@@ -394,9 +396,9 @@ def place_takeaway_order(restaurant_id: int, order: OrderInput, repository: Orde
     return repository.place_order(restaurant_id, order)
 
 
-@app.get("/restaurants/{restaurant_id}/orders/{pickup_number}", dependencies=[RestaurantAccess])
-def view_order_by_pickup(restaurant_id: int, pickup_number: int, repository: Orders) -> Order:
-    return repository.get_order_by_pickup(restaurant_id, pickup_number)
+@app.get("/restaurants/{restaurant_id}/orders/{invoice_number}", dependencies=[RestaurantAccess])
+def view_order_by_invoice(restaurant_id: int, invoice_number: int, repository: Orders) -> Order:
+    return repository.get_order_by_invoice(restaurant_id, invoice_number)
 
 
 @app.post(
