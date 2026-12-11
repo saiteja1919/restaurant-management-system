@@ -8,6 +8,7 @@ import { MenuDetail } from "@/pages/menu-detail";
 import { Menus } from "@/pages/menus";
 import { MyRestaurants } from "@/pages/my-restaurants";
 import { NotFound } from "@/pages/not-found";
+import { Orders } from "@/pages/orders";
 import { RestaurantDetail } from "@/pages/restaurant-detail";
 import { Restaurants } from "@/pages/restaurants";
 import { Staff } from "@/pages/staff";
@@ -42,6 +43,7 @@ export const App = () => {
         // A new key per user drops the previous user's data from memory.
         <Routes key={user.id}>
             <Route element={<Shell />}>
+                <Route path="/orders" element={<Orders />} />
                 <Route path="/restaurants/:restaurantId/tables" element={<Tables />} />
                 <Route path="/restaurants/:restaurantId/tables/:table" element={<TableBilling />} />
                 <Route path="/restaurants/:restaurantId/takeaway" element={<TakeawayBilling />} />

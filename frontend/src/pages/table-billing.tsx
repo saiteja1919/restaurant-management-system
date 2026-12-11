@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ArrowLeft, CheckCircle, Edit01, Minus, Plus, SearchLg, Trash01 } from "@untitledui/icons";
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Button } from "@/components/base/buttons/button";
 import { ButtonUtility } from "@/components/base/buttons/button-utility";
 import { Input } from "@/components/base/input/input";
@@ -238,13 +238,17 @@ type OrderTarget = { table: number; takeawayOrderId?: never } | { takeawayOrderI
 
 const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: OrderTarget }) => {
     const navigate = useNavigate();
+    const location = useLocation();
     const [searchParams, setSearchParams] = useSearchParams();
     const { table, takeawayOrderId } = target;
     const isTakeaway = table === undefined;
     const isNewTakeaway = isTakeaway && takeawayOrderId === undefined;
     const savedOrderId = isTakeaway ? null : searchParams.get("order");
     const backHref = `/restaurants/${restaurantId}/${isTakeaway ? "takeaway" : "tables"}`;
-    const backLabel = isTakeaway ? "Takeaway orders" : "All tables";
+    const ordersHref: unknown = location.state?.ordersHref;
+    const fromOrders = typeof ordersHref === "string" && ordersHref.startsWith("/orders?");
+    const returnHref = fromOrders ? ordersHref : isNewTakeaway ? `/restaurants/${restaurantId}/tables` : backHref;
+    const backLabel = fromOrders ? "Back to orders" : isTakeaway && !isNewTakeaway ? "Takeaway orders" : "All tables";
 
     const restaurant = useAsync(() => api.getRestaurant(restaurantId), [restaurantId]);
     const menu = useAsync(async () => {
@@ -369,15 +373,15 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
     };
 
     if (order && bill?.settled) {
-        return <Receipt order={order} bill={bill} itemName={itemName} backHref={backHref} backLabel={backLabel} />;
+        return <Receipt order={order} bill={bill} itemName={itemName} backHref={returnHref} backLabel={backLabel} />;
     }
 
     const error = restaurant.error ?? menu.error ?? active.error;
 
     return (
         <>
-            <Button href={isNewTakeaway ? `/restaurants/${restaurantId}/tables` : backHref} color="link-gray" size="sm" iconLeading={ArrowLeft} className="mb-6">
-                {isNewTakeaway ? "All tables" : backLabel}
+            <Button href={returnHref} color="link-gray" size="sm" iconLeading={ArrowLeft} className="mb-6">
+                {backLabel}
             </Button>
             <PageHeader
                 title={isTakeaway ? "Takeaway order" : r && !isKnownOrderContext && !active.isLoading ? "Table not found" : `Table ${table}`}
@@ -642,8 +646,8 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                     tableCount={r?.table_count ?? 0}
                     onClose={() => setAction(undefined)}
                     onSaved={(destination) => {
-                        if (action === "transfer") void navigate(`${backHref}/${destination}`, { replace: true });
-                        else if (action === "abandon" && !isTakeaway) void navigate(backHref);
+                        if (action === "transfer") void navigate(`${backHref}/${destination}`, { replace: true, state: location.state });
+                        else if (action === "abandon" && !isTakeaway) void navigate(returnHref);
                         else void active.reload();
                     }}
                 />

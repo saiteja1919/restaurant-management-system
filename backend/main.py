@@ -3,7 +3,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer
@@ -18,7 +18,7 @@ from auth import (
     require_restaurant_access,
     require_valid_token,
 )
-from database import DATABASE_URL, Base, create_database_engine
+from database import DATABASE_URL, SQLITE_INTEGER_MAX, Base, create_database_engine
 from menus import (
     Menu,
     MenuInput,
@@ -52,11 +52,14 @@ from orders import (
     OrderItemAddition,
     OrderItemQuantityUpdate,
     OrderItemRemoval,
+    OrderPage,
     OrderPayment,
     OrderPaymentInput,
     OrderRepository,
     OrderResourceNotFound,
+    OrderStatusFilter,
     OrderTableTransfer,
+    OrderType,
     PromoCodeInput,
     TableOrderSummary,
     migrate_order_invoice_numbers,
@@ -394,6 +397,21 @@ async def order_conflict(_: Request, error: OrderConflict) -> JSONResponse:
 )
 def place_takeaway_order(restaurant_id: int, order: OrderInput, repository: Orders) -> Order:
     return repository.place_order(restaurant_id, order)
+
+
+@app.get("/restaurants/{restaurant_id}/orders", dependencies=[RestaurantAccess])
+def list_restaurant_orders(
+    restaurant_id: int,
+    restaurants: Repository,
+    repository: Orders,
+    order_type: OrderType | None = None,
+    order_status: OrderStatusFilter | None = None,
+    page: Annotated[int, Query(ge=1, le=SQLITE_INTEGER_MAX // 100)] = 1,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> OrderPage:
+    if restaurants.get_restaurant(restaurant_id) is None:
+        raise OrderResourceNotFound("Restaurant not found")
+    return repository.list_orders(restaurant_id, order_type, order_status, page, limit)
 
 
 @app.get("/restaurants/{restaurant_id}/orders/{invoice_number}", dependencies=[RestaurantAccess])

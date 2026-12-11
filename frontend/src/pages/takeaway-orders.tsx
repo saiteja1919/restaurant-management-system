@@ -6,6 +6,7 @@ import { Form } from "@/components/base/form/form";
 import { Input } from "@/components/base/input/input";
 import { InlineError } from "@/components/feedback/error-banner";
 import { ApiError, api } from "@/lib/api";
+import { orderEditorPath } from "@/lib/order-links";
 
 export const TakeawayOrderLookup = ({ restaurantId, isDisabled, isFinding, setIsFinding }: {
     restaurantId: number;
@@ -30,11 +31,7 @@ export const TakeawayOrderLookup = ({ restaurantId, isDisabled, isFinding, setIs
         setIsFinding(true);
         try {
             const order = await api.getOrderByInvoice(restaurantId, number);
-            const locationPath = `/restaurants/${restaurantId}`;
-            const orderPath = order.type === "dine_in"
-                ? `/tables/${order.table_number}?order=${order.id}`
-                : `/takeaway/${order.id}`;
-            void navigate(locationPath + orderPath);
+            void navigate(orderEditorPath(order));
         } catch (err) {
             setError(err instanceof ApiError && err.status === 404 ? "No order found with that invoice number." : (err as Error).message);
         } finally {

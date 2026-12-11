@@ -77,6 +77,8 @@ export interface LoginResult {
 }
 
 export type OrderStatus = "in_progress" | "checked_out" | "abandoned";
+export type OrderStatusFilter = OrderStatus | "awaiting_payment" | "settled";
+export type OrderType = "dine_in" | "takeaway";
 export type PaymentMethod = "card" | "upi" | "cash";
 
 export interface OrderLineInput {
@@ -100,7 +102,7 @@ export interface OrderCustomer {
 export interface Order extends OrderCustomer {
     id: number;
     restaurant_id: number;
-    type: "dine_in" | "takeaway";
+    type: OrderType;
     status: OrderStatus;
     invoice_number: number;
     table_number: number | null;
@@ -116,6 +118,16 @@ export interface TableOrder extends Order {
 export interface TakeawayOrder extends Order {
     type: "takeaway";
     table_number: null;
+}
+
+export type OrderListEntry = Pick<Order, "id" | "restaurant_id" | "type" | "status" | "invoice_number" | "table_number" | "customer_name"> & {
+    created_at: string;
+    settled: boolean;
+};
+
+interface OrderPage {
+    orders: OrderListEntry[];
+    has_more: boolean;
 }
 
 export interface TableOrderSummary {
@@ -281,6 +293,12 @@ export const api = {
         request<TakeawayOrder>(`/restaurants/${restaurantId}/orders`, { method: "POST", body: JSON.stringify(input) }),
     getOrderByInvoice: (restaurantId: number, invoiceNumber: number) =>
         request<Order>(`/restaurants/${restaurantId}/orders/${invoiceNumber}`),
+    listOrders: (restaurantId: number, orderType: OrderType | undefined, orderStatus: OrderStatusFilter | undefined, page: number) => {
+        const params = new URLSearchParams({ page: String(page) });
+        if (orderType) params.set("order_type", orderType);
+        if (orderStatus) params.set("order_status", orderStatus);
+        return request<OrderPage>(`/restaurants/${restaurantId}/orders?${params}`);
+    },
     getOrderBilling: (orderId: number) => request<OrderBilling>(`/orders/${orderId}/billing`),
     getOrderItemNames: (orderId: number) => request<Record<number, string>>(`/orders/${orderId}/menu-item-names`),
     addOrderItems,

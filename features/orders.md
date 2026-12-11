@@ -17,6 +17,10 @@ Placing an order saves it and its items in the database with status `in_progress
 
 From a location's **Tables** page, choose **Takeaway order**. Starting a takeaway order opens it in the order editor. **Find order** opens either order type by invoice number at the selected location. While an order is in progress, staff can add or remove items, change quantities, update customer details, apply or clear a promo code, or abandon the order with a reason. Staff can finalize the bill and record payment from the same screen.
 
+## Orders view
+
+Choose **Orders** in the left navigation, then select a restaurant location. The view lists saved orders from newest invoice to oldest. Choose **All orders**, **Dine-in**, or **Takeaway** to filter by order type. Use **Status** to show **In progress**, **Awaiting payment**, **Settled**, or **Abandoned** orders. **Settled** includes paid orders and orders with a zero balance at checkout. **Checked out (all)** includes both **Settled** and **Awaiting payment**. Select an invoice to open that exact order, even if its table has since been reused. **Back to orders** restores the location and both filters. Captains can only view orders at their assigned locations.
+
 ## Dine-in tables
 
 - Each location uses table numbers from `1` through its configured `table_count` for new orders and transfers.
@@ -46,6 +50,7 @@ The startup migration replaces the old `pickup_number` column with `invoice_numb
 | Endpoint | Behavior |
 | --- | --- |
 | `POST /restaurants/{restaurant_id}/orders` | Save a takeaway order with one or more lines and optional customer details. Each line supplies `menu_item_id`, `portion`, and `quantity`. Returns `201` with the order ID and invoice number. |
+| `GET /restaurants/{restaurant_id}/orders` | List saved orders at the location in descending invoice order, including history. Filter by `order_type` (`dine_in` or `takeaway`), `order_status` (`in_progress`, `awaiting_payment`, `settled`, `abandoned`, or `checked_out`), or both. Returns `orders` and `has_more`. Use `page` (default 1) and `limit` (default 50, maximum 100) to browse older orders. |
 | `GET /restaurants/{restaurant_id}/orders/{invoice_number}` | View the saved order of either type at the selected restaurant location by invoice number. Returns `404` if that location has no order with the number. |
 | `POST /restaurants/{restaurant_id}/tables/{table_number}/orders` | Save a dine-in order with the same request body as takeaway. Returns `201` with the order ID, invoice number, and table number. An occupied table returns `409` and an out-of-range table number returns `422`. |
 | `GET /restaurants/{restaurant_id}/tables/{table_number}/orders/current` | Retrieve the active order for the table. Returns `404` when there is no active order. |

@@ -27,6 +27,7 @@ The CSV scenarios use Cucumber and run on Node.js 22, 24, or 26 and newer. The s
 | Route | What it does | API used |
 |---|---|---|
 | `/` | Dashboard: totals, recent restaurants, setup checklist | `GET /restaurants`, `GET /restaurants/{id}/menus` |
+| `/orders` | Find and reopen saved orders by location, type, and status | `GET /restaurants`, `GET /restaurants/{id}/orders` |
 | `/restaurants` | Searchable restaurant table, add-restaurant modal | `GET /restaurants`, `POST /restaurants` |
 | `/restaurants/:id` | Restaurant profile, assigned menus, assign / create-and-assign menu | `GET /restaurants/{id}`, `GET /restaurants/{id}/menus`, `POST /menus`, `POST /restaurants/{id}/menus/{menu_id}` |
 | `/restaurants/:id/tables` | Table grid for a restaurant, with occupied tables and unpaid checkouts | `GET /restaurants/{id}/tables/orders/current` |

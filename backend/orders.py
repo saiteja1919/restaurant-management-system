@@ -47,6 +47,10 @@ class OrderStatus(StrEnum):
     CHECKED_OUT = "checked_out"
 
 
+OrderType = Literal["takeaway", "dine_in"]
+OrderStatusFilter = OrderStatus | Literal["awaiting_payment", "settled"]
+
+
 class PaymentMethod(StrEnum):
     CARD = "card"
     UPI = "upi"
@@ -194,28 +198,40 @@ class OrderItem(BaseModel):
         return _format_rupees(paise)
 
 
-class Order(BaseModel):
+def _use_utc_for_naive_timestamp(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+
+
+_OrderTimestamp = Annotated[datetime, AfterValidator(_use_utc_for_naive_timestamp)]
+
+
+class OrderSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     restaurant_id: int
-    type: Literal["takeaway", "dine_in"]
+    type: OrderType
     status: OrderStatus
     invoice_number: int
     table_number: int | None
     customer_name: str | None
+    created_at: _OrderTimestamp
+
+
+class OrderListEntry(OrderSummary):
+    settled: bool
+
+
+class OrderPage(BaseModel):
+    orders: list[OrderListEntry]
+    has_more: bool
+
+
+class Order(OrderSummary):
     customer_phone: str | None
     customer_email: str | None
     abandonment_reason: str | None
-    created_at: datetime
     items: list[OrderItem]
-
-    @field_validator("created_at")
-    @classmethod
-    def use_utc_for_naive_timestamp(cls, value: datetime) -> datetime:
-        if value.tzinfo is None:
-            return value.replace(tzinfo=UTC)
-        return value
 
 
 class OrderBill(BaseModel):
@@ -601,6 +617,48 @@ class OrderRepository:
             _OrderRow.restaurant_id == restaurant_id, _OrderRow.invoice_number == invoice_number
         )
         return self._load_order(query)
+
+    def list_orders(
+        self, restaurant_id: int, order_type: OrderType | None, order_status: OrderStatusFilter | None, page: int, limit: int
+    ) -> OrderPage:
+        settled = or_(
+            _OrderPaymentRow.order_id.is_not(None),
+            and_(_OrderBillRow.order_id.is_not(None), _OrderBillRow.amount_due == "0.00"),
+        )
+        query = (
+            select(
+                _OrderRow.id,
+                _OrderRow.restaurant_id,
+                _OrderRow.type,
+                _OrderRow.status,
+                _OrderRow.invoice_number,
+                _OrderRow.table_number,
+                _OrderRow.customer_name,
+                _OrderRow.created_at,
+                settled.label("settled"),
+            )
+            .outerjoin(_OrderBillRow, _OrderBillRow.order_id == _OrderRow.id)
+            .outerjoin(_OrderPaymentRow, _OrderPaymentRow.order_id == _OrderRow.id)
+            .where(_OrderRow.restaurant_id == restaurant_id)
+            .order_by(_OrderRow.invoice_number.desc())
+            .offset((page - 1) * limit)
+            .limit(limit + 1)
+        )
+        if order_type:
+            query = query.where(_OrderRow.type == order_type)
+        if order_status in ("awaiting_payment", "settled"):
+            query = query.where(
+                _OrderRow.status == OrderStatus.CHECKED_OUT,
+                settled if order_status == "settled" else ~settled,
+            )
+        elif order_status is not None:
+            query = query.where(_OrderRow.status == order_status)
+        with Session(self._engine) as session:
+            rows = session.execute(query).mappings().all()
+            return OrderPage(
+                orders=[OrderListEntry.model_validate(row) for row in rows[:limit]],
+                has_more=len(rows) > limit,
+            )
 
     def get_current_table_order(self, restaurant_id: int, table_number: int) -> Order:
         if not (1 <= restaurant_id <= SQLITE_INTEGER_MAX and 1 <= table_number <= SQLITE_INTEGER_MAX):
