@@ -5,6 +5,7 @@ test = [{ include-group = "app" }, "httpx2", "pytest", "pytest-bdd"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 markers = [
+    "quick_launch: Local development terminal launcher",
     "restaurant_setup: Restaurant registration and lookup scenarios",
     "menu_assignment: Menu creation and restaurant assignment scenarios",
     "menu_items: Menu item creation, editing, and assignment scenarios",
