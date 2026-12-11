@@ -148,7 +148,7 @@ def add_portion_priced_item(client, menu_ids, menu):
     assert response.status_code == 201
     item = response.json()
     assert isinstance(item["id"], int)
-    assert item == {"id": item["id"], "menu_id": menu_id, "is_discontinued": False, **details}
+    assert item == {"id": item["id"], "menu_id": menu_id, "is_discontinued": False, "in_default": True, **details}
     return item
 
 
@@ -242,7 +242,7 @@ def place_order_for_menu_item(client, item, restaurant_ids, state, order_type, r
 @when("I try to remove, edit, and batch edit the item", target_fixture="item_changes")
 def try_to_change_active_item(client, item):
     url = f"/menu-items/{item['id']}"
-    replacement = {key: value for key, value in item.items() if key not in {"menu_id", "is_discontinued"}}
+    replacement = {key: value for key, value in item.items() if key not in {"menu_id", "is_discontinued", "in_default"}}
     replacement["prices"] = {**item["prices"], "Full": "180.00"}
     return [
         client.patch(url, json={"is_discontinued": True}),
@@ -313,7 +313,7 @@ def restore_item(client, item):
 
 @then("I can import the same details as a new item with a different ID")
 def import_replacement_as_new_item(client, item):
-    details = {key: value for key, value in item.items() if key not in {"id", "menu_id", "is_discontinued"}}
+    details = {key: value for key, value in item.items() if key not in {"id", "menu_id", "is_discontinued", "in_default"}}
     response = client.post(f"/menus/{item['menu_id']}/items/batch", json={"items": [details]})
     assert response.status_code == 200, response.text
     (replacement,) = response.json()["items"]

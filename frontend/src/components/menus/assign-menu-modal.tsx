@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { BookOpen01, Link01, Plus } from "@untitledui/icons";
 import { Button } from "@/components/base/buttons/button";
-import { FormModal } from "@/components/feedback/form-modal";
 import { Select } from "@/components/base/select/select";
+import { FormModal } from "@/components/feedback/form-modal";
 import { ApiError, type Menu, api } from "@/lib/api";
 
 interface AssignMenuModalProps {

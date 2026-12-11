@@ -10,7 +10,7 @@ The next frontend task is to **connect takeaway order entry to the existing API*
 | :--- | :--- |
 | [Restaurant setup](features/restaurants.md) | Backend and frontend implemented |
 | [Menu setup and restaurant assignment](features/menus.md) | Backend and frontend implemented |
-| [Menu items and portion prices](features/menus.md) | Backend and frontend support item creation, editing, discontinuation, and restoration. |
+| [Menu items and portion prices](features/menus.md) | Backend and frontend support item creation, editing, discontinuation, and restoration. Each restaurant can change an item on a shared menu for itself (name, category, description, image, prices) and mark it available, out of stock, or discontinued there. |
 | [Menu item CSV import and export](frontend/README.md#bulk-menu-items-csv) | Frontend supports CSV import and export. The backend saves imported items in a single batch. |
 | [Takeaway orders](features/orders.md) | Backend implemented for placement with optional customer details, lookup by order ID or by pickup number at a location, item and customer detail edits, and abandonment with a reason. Frontend integration is pending. |
 | [Dine-in orders](features/orders.md) | Backend and frontend support order entry by table, occupied table lookup, transfers, checkout, and payment recording. |

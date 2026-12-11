@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { BookOpen01, Tag01 } from "@untitledui/icons";
-import { FormModal } from "@/components/feedback/form-modal";
 import { Input } from "@/components/base/input/input";
+import { FormModal } from "@/components/feedback/form-modal";
 import { ApiError, type Menu, api } from "@/lib/api";
 
 interface CreateMenuModalProps {

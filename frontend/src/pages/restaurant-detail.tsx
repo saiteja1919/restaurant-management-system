@@ -174,7 +174,7 @@ export const RestaurantDetail = () => {
                             const others = sharedWith(menu.id);
                             return (
                                 <li key={menu.id} className="relative min-w-0 rounded-xl bg-primary shadow-xs ring-1 ring-secondary transition duration-100 ease-linear hover:ring-primary">
-                                    <Link to={`/menus/${menu.id}`} className="flex h-full flex-col gap-4 rounded-xl p-5 outline-focus-ring focus-visible:outline-2">
+                                    <Link to={`/menus/${menu.id}?restaurant=${restaurantId}`} className="flex h-full flex-col gap-4 rounded-xl p-5 outline-focus-ring focus-visible:outline-2">
                                         <div className="flex items-start justify-between gap-3 pr-10">
                                             <FeaturedIcon icon={BookOpen01} color="brand" theme="light" size="md" />
                                             {menu.brand && (

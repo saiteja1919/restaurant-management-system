@@ -24,6 +24,8 @@ export interface MenuItem {
     id: number;
     menu_id: number | null;
     is_discontinued: boolean;
+    /** False once taken off the default menu while restaurants that had it may still sell it. */
+    in_default: boolean;
     name: string;
     category: string;
     image_url: string | null;
@@ -31,8 +33,28 @@ export interface MenuItem {
     prices: PortionPrices;
 }
 
-export type MenuItemInput = Omit<MenuItem, "id" | "menu_id" | "is_discontinued">;
-export type MenuItemUpdate = Partial<Omit<MenuItem, "id">>;
+export type RestaurantItemStatus = "available" | "out_of_stock" | "discontinued";
+
+/** A menu item as one restaurant sells it: its fields are that restaurant's values. */
+export interface RestaurantMenuItem extends MenuItem {
+    menu_name: string;
+    status: RestaurantItemStatus;
+    /** The item as its menu has it, before this restaurant's changes. */
+    menu_values: Pick<MenuItem, "name" | "category" | "description" | "image_url" | "prices">;
+    /** Fields this restaurant has changed. */
+    customized: ("name" | "category" | "description" | "image_url" | "prices")[];
+    /** Portions this restaurant sells at its own price. */
+    price_overrides: PortionPrices;
+}
+
+/** How one restaurant should sell an item. Prices use the menu's portions; a portion left out uses the menu price. */
+export type RestaurantItemInput = Pick<MenuItem, "name" | "category" | "description" | "image_url" | "prices">;
+
+export type MenuItemInput = Omit<MenuItem, "id" | "menu_id" | "is_discontinued" | "in_default">;
+/** Restaurant id → its own price for each portion; a portion left out sells at the menu price there. */
+export type RestaurantPrices = Record<number, PortionPrices>;
+
+export type MenuItemUpdate = Partial<Omit<MenuItem, "id">> & { restaurant_prices?: RestaurantPrices };
 
 export interface MenuWithItems extends Menu {
     items: MenuItem[];
@@ -250,8 +272,7 @@ async function addOrderItems(orderId: number, items: OrderLineInput[], onSaved: 
 }
 
 export const api = {
-    login: (username: string, password: string) =>
-        request<LoginResult>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+    login: (username: string, password: string) => request<LoginResult>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
     getMe: () => request<User>("/auth/me"),
     listUsers: () => request<User[]>("/users"),
     createUser: (input: UserInput) => request<User>("/users", { method: "POST", body: JSON.stringify(input) }),
@@ -260,26 +281,51 @@ export const api = {
     listRestaurants: () => request<Restaurant[]>("/restaurants"),
     getRestaurant: (id: number) => request<Restaurant>(`/restaurants/${id}`),
     createRestaurant: (input: RestaurantInput) => request<Restaurant>("/restaurants", { method: "POST", body: JSON.stringify(input) }),
-    updateRestaurant: (id: number, input: RestaurantInput) =>
-        request<Restaurant>(`/restaurants/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+    updateRestaurant: (id: number, input: RestaurantInput) => request<Restaurant>(`/restaurants/${id}`, { method: "PUT", body: JSON.stringify(input) }),
 
     listMenus: () => request<Menu[]>("/menus"),
     createMenu: (input: MenuInput) => request<Menu>("/menus", { method: "POST", body: JSON.stringify(input) }),
     listRestaurantMenus: (restaurantId: number) => request<Menu[]>(`/restaurants/${restaurantId}/menus`),
+    /** Every item sold at the restaurant, from all its menus, as the restaurant sells it. Admins can include discontinued items. */
+    listRestaurantMenuItems: (restaurantId: number, includeDiscontinued = false) =>
+        request<RestaurantMenuItem[]>(`/restaurants/${restaurantId}/menu-items${includeDiscontinued ? "?include_discontinued=true" : ""}`),
+    /** Change an item at one restaurant only. Values equal to the menu's follow the menu again. */
+    setRestaurantItem: (restaurantId: number, itemId: number, values: RestaurantItemInput) =>
+        request<RestaurantMenuItem>(`/restaurants/${restaurantId}/menu-items/${itemId}`, { method: "PUT", body: JSON.stringify(values) }),
+    /** Mark an item available, out of stock or (admins only) discontinued at one restaurant. */
+    setRestaurantItemStatus: (restaurantId: number, itemId: number, status: RestaurantItemStatus) =>
+        request<RestaurantMenuItem>(`/restaurants/${restaurantId}/menu-items/${itemId}/status`, { method: "PUT", body: JSON.stringify({ status }) }),
     assignMenu: (restaurantId: number, menuId: number) => request<void>(`/restaurants/${restaurantId}/menus/${menuId}`, { method: "POST" }),
-    unassignMenu: (restaurantId: number, menuId: number) =>
-        request<void>(`/restaurants/${restaurantId}/menus/${menuId}`, { method: "DELETE" }),
+    unassignMenu: (restaurantId: number, menuId: number) => request<void>(`/restaurants/${restaurantId}/menus/${menuId}`, { method: "DELETE" }),
 
     getMenu: (menuId: number, includeDiscontinued = false) =>
         request<MenuWithItems>(`/menus/${menuId}${includeDiscontinued ? "?include_discontinued=true" : ""}`),
-    addMenuItem: (menuId: number, item: MenuItemInput) => request<MenuItem>(`/menus/${menuId}/items`, { method: "POST", body: JSON.stringify(item) }),
-    saveMenuItems: (menuId: number, items: MenuItemBatchEntry[]) =>
-        request<MenuItemBatchResult>(`/menus/${menuId}/items/batch`, { method: "POST", body: JSON.stringify({ items }) }),
-    updateMenuItem: (itemId: number, changes: MenuItemUpdate) =>
-        request<MenuItem>(`/menu-items/${itemId}`, { method: "PATCH", body: JSON.stringify(changes) }),
+    /** Add an item to a menu; with `onlyAt`, the menu's other restaurants get it as discontinued. */
+    /** `onlyAt` sells it only there (empty: the default menu only); `restaurantPrices` sets restaurants' own prices. */
+    addMenuItem: (menuId: number, item: MenuItemInput, onlyAt?: number[], restaurantPrices?: RestaurantPrices) =>
+        request<MenuItem>(`/menus/${menuId}/items`, {
+            method: "POST",
+            body: JSON.stringify({ ...item, ...(onlyAt && { only_at: onlyAt }), ...(restaurantPrices && { restaurant_prices: restaurantPrices }) }),
+        }),
+    /** Give each restaurant the same version of an item, all or nothing. */
+    setItemAtRestaurants: (itemId: number, restaurantIds: number[], values: RestaurantItemInput) =>
+        request<RestaurantMenuItem[]>(`/menu-items/${itemId}/restaurants`, {
+            method: "PUT",
+            body: JSON.stringify({ ...values, restaurant_ids: restaurantIds }),
+        }),
+    /** Set an item's state at several restaurants, all or nothing. Admin only. */
+    /** `inDefault` also puts the item on or off the default menu. */
+    setItemStatusAtRestaurants: (itemId: number, restaurantIds: number[], status: RestaurantItemStatus, inDefault?: boolean) =>
+        request<RestaurantMenuItem[]>(`/menu-items/${itemId}/restaurants/status`, {
+            method: "PUT",
+            body: JSON.stringify({ status, restaurant_ids: restaurantIds, ...(inDefault !== undefined && { in_default: inDefault }) }),
+        }),
+    /** Without `only`, rows reach the default menu and every restaurant on it. */
+    saveMenuItems: (menuId: number, items: MenuItemBatchEntry[], only?: { restaurant_ids: number[]; update_default: boolean }) =>
+        request<MenuItemBatchResult>(`/menus/${menuId}/items/batch`, { method: "POST", body: JSON.stringify({ items, ...only }) }),
+    updateMenuItem: (itemId: number, changes: MenuItemUpdate) => request<MenuItem>(`/menu-items/${itemId}`, { method: "PATCH", body: JSON.stringify(changes) }),
 
-    listCurrentTableOrders: (restaurantId: number) =>
-        request<TableOrderSummary[]>(`/restaurants/${restaurantId}/tables/orders/current`),
+    listCurrentTableOrders: (restaurantId: number) => request<TableOrderSummary[]>(`/restaurants/${restaurantId}/tables/orders/current`),
     getCurrentTableOrder: async (restaurantId: number, tableNumber: number) => {
         try {
             return await request<TableOrder>(`/restaurants/${restaurantId}/tables/${tableNumber}/orders/current`);
@@ -315,8 +361,7 @@ export const api = {
         }
         await addOrderItems(orderId, items, onSaved);
     },
-    updateOrderCustomer: (orderId: number, details: OrderCustomer) =>
-        request<void>(`/orders/${orderId}`, { method: "PATCH", body: JSON.stringify(details) }),
+    updateOrderCustomer: (orderId: number, details: OrderCustomer) => request<void>(`/orders/${orderId}`, { method: "PATCH", body: JSON.stringify(details) }),
     updateOrderQuantity: (orderId: number, lineId: number, quantity: number) =>
         request<OrderLine>(`/orders/${orderId}/items/${lineId}`, { method: "PATCH", body: JSON.stringify({ quantity }) }),
     removeOrderItem: (orderId: number, lineId: number, comment: string | null) =>
@@ -325,8 +370,7 @@ export const api = {
         request<unknown>(`/orders/${orderId}/promo-code`, { method: "PUT", body: JSON.stringify({ code }) }),
     transferTableOrder: (orderId: number, table_number: number) =>
         request<void>(`/orders/${orderId}/table`, { method: "PATCH", body: JSON.stringify({ table_number }) }),
-    abandonOrder: (orderId: number, reason: string) =>
-        request<void>(`/orders/${orderId}/abandon`, { method: "POST", body: JSON.stringify({ reason }) }),
+    abandonOrder: (orderId: number, reason: string) => request<void>(`/orders/${orderId}/abandon`, { method: "POST", body: JSON.stringify({ reason }) }),
     checkoutOrder: (orderId: number, checkout: CheckoutInput) =>
         request<FinalizedBill>(`/orders/${orderId}/checkout`, { method: "POST", body: JSON.stringify(checkout) }),
     recordOrderPayment: (orderId: number, payment: PaymentInput) =>

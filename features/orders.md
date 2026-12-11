@@ -4,7 +4,7 @@
 
 - Billing starts once the menu and the restaurant ID are set up.
 - Takeaway and dine-in orders use the same order workflow. Every order gets an invoice number from an increasing sequence shared by both order types at its restaurant location. A takeaway order belongs to a restaurant; a dine-in order also belongs to a table. The invoice number is assigned when the order starts and remains its reference after checkout. [Subscriptions](subscriptions.md) have their own workflow.
-- Customers can order items from the restaurant's assigned menus. Each [menu item](menus.md) is priced by the selected portion.
+- Customers can order items from the restaurant's assigned menus, except items discontinued or out of stock at that restaurant. Adding an out-of-stock item returns `409`. Each [menu item](menus.md) is priced by the selected portion.
 - Customer name, phone number, and email are independently optional. Empty and whitespace-only values are treated as absent.
 - Captains can place and manage orders at restaurants allocated to them, including adding, editing, or clearing customer details, adding items, changing quantities, and removing items. Adding an item requires no comment. Removal comments are optional.
 - Taxes and service charge are yet to be confirmed.
@@ -34,7 +34,7 @@ Choose **Orders** in the left navigation, then select a restaurant location. The
 | Table | Columns | Constraints |
 | --- | --- | --- |
 | `orders` | `id`, `restaurant_id`, `type`, `status`, `invoice_number`, `table_number`, `customer_name`, `customer_phone`, `customer_email`, `promo_code`, `abandonment_reason`, `created_at` | `id` is the primary key. `restaurant_id` references `restaurants.id`. Every order has an invoice number unique within its location. A `takeaway` order has a `null` table number. A `dine_in` order has a positive table number. The pair `(restaurant_id, invoice_number)` is unique and `(restaurant_id, table_number)` is indexed. Status is `in_progress`, `abandoned`, or `checked_out`. Customer name, phone, and email are nullable. The optional `promo_code` references `promo_codes.code`. |
-| `order_items` | `id`, `order_id`, `menu_item_id`, `portion`, `quantity`, `unit_price_paise`, `comment`, `removed`, `removal_comment` | `id` is the primary key. `order_id` references `orders.id` and `menu_item_id` references `menu_items.id`. Quantity is positive. The unit price records the menu price in whole paise when the line was added. Comments on additions and removals are nullable. Removed lines are kept so their comments are preserved. |
+| `order_items` | `id`, `order_id`, `menu_item_id`, `portion`, `quantity`, `unit_price_paise`, `comment`, `removed`, `removal_comment` | `id` is the primary key. `order_id` references `orders.id` and `menu_item_id` references `menu_items.id`. Quantity is positive. The unit price records the restaurant's price in whole paise when the line was added: its own price when it has one, otherwise the menu price. Comments on additions and removals are nullable. Removed lines are kept so their comments are preserved. |
 | `restaurant_invoice_counters` | `restaurant_id`, `last_invoice_number` | `restaurant_id` is the primary key and references `restaurants.id`. The sequence is shared by dine-in and takeaway orders at that location. The counter and new order are saved in the same transaction. |
 
 The existing restaurant IDs identify the locations. New order tables are created alongside the existing restaurant and menu tables. The stored unit price records what was used during order entry.

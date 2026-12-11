@@ -31,6 +31,14 @@ from menus import (
     MenuRepository,
     MenuResourceNotFound,
     MenuWithItems,
+    InvalidRestaurantItem,
+    RestaurantItemInput,
+    RestaurantItemStatus,
+    RestaurantItemStatusInput,
+    RestaurantMenuItem,
+    RestaurantsItemInput,
+    RestaurantsItemStatusInput,
+    NewMenuItem,
     migrate_menu_items,
 )
 from orders import (
@@ -288,7 +296,7 @@ async def menu_item_batch_rejected(_: Request, error: MenuItemBatchRejected) -> 
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={
             "detail": [
-                {"loc": ["body", "items", index, "id"], "msg": message, "type": "value_error"}
+                {"loc": ["body", "items", index, error.field], "msg": message, "type": "value_error"}
                 for index, message in error.errors
             ]
         },
@@ -300,8 +308,9 @@ async def menu_item_batch_rejected(_: Request, error: MenuItemBatchRejected) -> 
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(reject_repeated_portion_labels)],
 )
-def add_menu_item(menu_id: int, item: MenuItemInput, repository: Menus) -> MenuItem:
-    return repository.add_menu_item(menu_id, item)
+def add_menu_item(menu_id: int, item: NewMenuItem, repository: Menus) -> MenuItem:
+    """Add an item to the menu. Pass `only_at` to sell it only at some of the restaurants serving the menu."""
+    return repository.add_menu_item(menu_id, item, item.only_at)
 
 
 @admin.post(
@@ -309,8 +318,14 @@ def add_menu_item(menu_id: int, item: MenuItemInput, repository: Menus) -> MenuI
     dependencies=[Depends(reject_repeated_portion_labels_in_batch)],
 )
 def save_menu_items(menu_id: int, batch: MenuItemBatch, repository: Menus) -> MenuItemBatchResult:
-    """Add and update many items, skipping new entries with duplicate names and categories."""
-    return repository.save_menu_items(menu_id, batch.items)
+    """Add and update many items, skipping new entries with duplicate names and categories.
+
+    Pass `restaurant_ids` to apply the rows only at those restaurants, and `update_default: false` to leave
+    the menu itself unchanged.
+    """
+    return repository.save_menu_items(
+        menu_id, batch.items, batch.restaurant_ids, update_default=batch.update_default
+    )
 
 
 @app.get("/menus/{menu_id}")
@@ -345,6 +360,60 @@ def unassign_menu_from_restaurant(restaurant_id: int, menu_id: int, repository: 
 @app.get("/restaurants/{restaurant_id}/menus", dependencies=[RestaurantAccess])
 def list_menus_by_restaurant(restaurant_id: int, repository: Menus) -> list[Menu]:
     return repository.list_menus_by_restaurant(restaurant_id)
+
+
+@app.exception_handler(InvalidRestaurantItem)
+async def invalid_restaurant_item(_: Request, error: InvalidRestaurantItem) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": str(error)})
+
+
+@app.get("/restaurants/{restaurant_id}/menu-items", dependencies=[RestaurantAccess])
+def list_restaurant_menu_items(
+    restaurant_id: int, repository: Menus, user: CurrentUser, include_discontinued: bool = False
+) -> list[RestaurantMenuItem]:
+    """Every item sold here, from all assigned menus, as this restaurant sells it, with its menu's name.
+
+    Out-of-stock items are included with `status` `out_of_stock`. Admins can pass `include_discontinued=true`
+    to also get items discontinued at this restaurant.
+    """
+    return repository.list_restaurant_menu_items(
+        restaurant_id, include_discontinued=include_discontinued and user.role == Role.ADMIN
+    )
+
+
+@admin.put("/restaurants/{restaurant_id}/menu-items/{item_id}")
+def set_restaurant_item(
+    restaurant_id: int, item_id: int, values: RestaurantItemInput, repository: Menus
+) -> RestaurantMenuItem:
+    """Change an item at this restaurant only. Send the menu's values back to make it follow the menu again."""
+    return repository.set_restaurant_item(restaurant_id, item_id, values)
+
+
+@admin.put("/menu-items/{item_id}/restaurants")
+def set_item_at_restaurants(item_id: int, body: RestaurantsItemInput, repository: Menus) -> list[RestaurantMenuItem]:
+    """Give each listed restaurant the same version of the item, all or nothing."""
+    return repository.set_restaurant_items(body.restaurant_ids, item_id, body)
+
+
+@admin.put("/menu-items/{item_id}/restaurants/status")
+def set_item_status_at_restaurants(
+    item_id: int, body: RestaurantsItemStatusInput, repository: Menus
+) -> list[RestaurantMenuItem]:
+    """Set the item's state at each listed restaurant, all or nothing. Pass `in_default` to put it on or off the default menu."""
+    return repository.set_item_statuses(
+        body.restaurant_ids, item_id, body.status, can_see_discontinued=True, in_default=body.in_default
+    )
+
+
+@app.put("/restaurants/{restaurant_id}/menu-items/{item_id}/status", dependencies=[RestaurantAccess])
+def set_restaurant_item_status(
+    restaurant_id: int, item_id: int, body: RestaurantItemStatusInput, repository: Menus, user: CurrentUser
+) -> RestaurantMenuItem:
+    """Mark an item available, out of stock or (admins only) discontinued at this restaurant."""
+    is_admin = user.role == Role.ADMIN
+    if body.status == RestaurantItemStatus.DISCONTINUED and not is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only admins can discontinue an item")
+    return repository.set_item_status(restaurant_id, item_id, body.status, can_see_discontinued=is_admin)
 
 
 def get_order_repository(request: Request) -> OrderRepository:

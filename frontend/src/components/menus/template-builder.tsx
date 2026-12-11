@@ -106,7 +106,10 @@ export const TemplateBuilder = ({ items = [], menuId, onDownloaded }: TemplateBu
                 {portions.length === 0 && <p className="text-sm text-tertiary">None yet. Add at least one below.</p>}
                 <ul className="flex flex-wrap gap-1.5">
                     {portions.map((p) => (
-                        <li key={p} className="inline-flex max-w-full items-center gap-1 rounded-md bg-primary py-1 pr-1 pl-2.5 text-sm font-medium text-secondary ring-1 ring-primary ring-inset">
+                        <li
+                            key={p}
+                            className="inline-flex max-w-full items-center gap-1 rounded-md bg-primary py-1 pr-1 pl-2.5 text-sm font-medium text-secondary ring-1 ring-primary ring-inset"
+                        >
                             <span className="truncate">{p}</span>
                             <button
                                 type="button"

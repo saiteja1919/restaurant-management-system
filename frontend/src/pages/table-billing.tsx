@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
-import { ArrowLeft, CheckCircle, Edit01, Minus, Plus, SearchLg, Trash01 } from "@untitledui/icons";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, CheckCircle, Edit01, Minus, Plus, SearchLg, SlashCircle01, Trash01 } from "@untitledui/icons";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
 import { ButtonUtility } from "@/components/base/buttons/button-utility";
 import { Input } from "@/components/base/input/input";
@@ -10,26 +11,35 @@ import { RemoveItemModal } from "@/components/billing/remove-item-modal";
 import { ErrorBanner, InlineError } from "@/components/feedback/error-banner";
 import { FormModal } from "@/components/feedback/form-modal";
 import { PageHeader } from "@/components/layout/page-header";
-import { type MenuItem, type Order, type OrderBilling, type OrderLine, api } from "@/lib/api";
+import { type Order, type OrderBilling, type OrderLine, type RestaurantMenuItem, api } from "@/lib/api";
 import { formatRupees, fromPaise, plural, toPaise } from "@/lib/format";
 import { useAsync } from "@/lib/use-async";
+import { cx } from "@/utils/cx";
 import { TakeawayOrderLookup } from "./takeaway-orders";
 
 /** An item picked but not yet sent to the bill. */
 interface DraftLine {
-    item: MenuItem;
+    item: RestaurantMenuItem;
     portion: string;
     quantity: number;
 }
 
 const portionName = (portion: string) => (portion === "standard" ? "" : portion);
+const ALL_MENUS = 0;
+/** How often the billing screen picks up stock changes made elsewhere. */
+const STOCK_REFRESH_MS = 30_000;
 const lineTotal = (item: OrderLine) => fromPaise(toPaise(item.unit_price) * item.quantity);
 const paymentLabels = { card: "Card", upi: "UPI", cash: "Cash" };
 
-const invoiceLabel = (order: Order) =>
-    `${order.table_number === null ? "Takeaway" : `Table ${order.table_number}`} · Invoice #${order.invoice_number}`;
+const invoiceLabel = (order: Order) => `${order.table_number === null ? "Takeaway" : `Table ${order.table_number}`} · Invoice #${order.invoice_number}`;
 
-const Receipt = ({ order, bill, itemName, backHref, backLabel }: {
+const Receipt = ({
+    order,
+    bill,
+    itemName,
+    backHref,
+    backLabel,
+}: {
     order: Order;
     bill: OrderBilling;
     itemName: (id: number) => string;
@@ -189,7 +199,13 @@ const OrderActionModal = ({
     );
 };
 
-const OrderQuantityModal = ({ orderId, item, itemName, onClose, onSaved }: {
+const OrderQuantityModal = ({
+    orderId,
+    item,
+    itemName,
+    onClose,
+    onSaved,
+}: {
     orderId: number;
     item: OrderLine;
     itemName: string;
@@ -251,10 +267,12 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
     const backLabel = fromOrders ? "Back to orders" : isTakeaway && !isNewTakeaway ? "Takeaway orders" : "All tables";
 
     const restaurant = useAsync(() => api.getRestaurant(restaurantId), [restaurantId]);
-    const menu = useAsync(async () => {
-        const menus = await api.listRestaurantMenus(restaurantId);
-        return (await Promise.all(menus.map((m) => api.getMenu(m.id)))).flatMap((m) => m.items);
-    }, [restaurantId]);
+    const menu = useAsync(() => api.listRestaurantMenuItems(restaurantId), [restaurantId]);
+    useEffect(() => {
+        const timer = setInterval(() => void menu.reload(), STOCK_REFRESH_MS);
+        return () => clearInterval(timer);
+    }, [menu.reload]);
+    const [stockChanging, setStockChanging] = useState<number>();
     const active = useAsync(async () => {
         if (table === undefined) {
             if (takeawayOrderId === undefined) return null;
@@ -262,12 +280,12 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
             if (!/^\d+$/.test(takeawayOrderId) || !Number.isSafeInteger(id) || id < 1) throw new Error("Takeaway order not found.");
         }
         const orderId = takeawayOrderId ?? savedOrderId;
-        const order = orderId
-            ? await api.getOrder(Number(orderId))
-            : table === undefined ? null : await api.getCurrentTableOrder(restaurantId, table);
+        const order = orderId ? await api.getOrder(Number(orderId)) : table === undefined ? null : await api.getCurrentTableOrder(restaurantId, table);
         if (!order) return null;
-        if (order.restaurant_id !== restaurantId ||
-            (table === undefined ? order.type !== "takeaway" : order.type !== "dine_in" || order.table_number !== table)) {
+        if (
+            order.restaurant_id !== restaurantId ||
+            (table === undefined ? order.type !== "takeaway" : order.type !== "dine_in" || order.table_number !== table)
+        ) {
             throw new Error("Order not found");
         }
         return { order, bill: await api.getOrderBilling(order.id) };
@@ -279,6 +297,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
     const [customerPhone, setCustomerPhone] = useState("");
     const [customerEmail, setCustomerEmail] = useState("");
     const [isFinding, setIsFinding] = useState(false);
+    const [menuFilter, setMenuFilter] = useState(ALL_MENUS);
     const [isSending, setIsSending] = useState(false);
     const [sendError, setSendError] = useState<string>();
     const [removing, setRemoving] = useState<OrderLine>();
@@ -290,32 +309,65 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
     const order = active.data?.order;
     const bill = active.data?.bill;
     const r = restaurant.data;
-    const isKnownOrderContext = !!r &&
-        (!!order || isNewTakeaway || (table !== undefined && Number.isInteger(table) && table >= 1 && table <= r.table_count));
+    const isKnownOrderContext = !!r && (!!order || isNewTakeaway || (table !== undefined && Number.isInteger(table) && table >= 1 && table <= r.table_count));
     const canEdit = !!order && bill?.status === "in_progress" && !active.isLoading && !active.error && !restaurant.error;
     const canAdd = isKnownOrderContext && !active.isLoading && !active.error && !restaurant.error && (!order || canEdit);
     const names = useMemo(() => new Map(menu.data?.map((item) => [item.id, item.name])), [menu.data]);
     const missingNamesOrderId = !menu.isLoading && order?.items.some((item) => !names.has(item.menu_item_id)) ? order.id : undefined;
     const historicalNames = useAsync(
-        async () => missingNamesOrderId === undefined ? undefined : api.getOrderItemNames(missingNamesOrderId),
+        async () => (missingNamesOrderId === undefined ? undefined : api.getOrderItemNames(missingNamesOrderId)),
         [missingNamesOrderId],
     );
     const itemName = (id: number) => names.get(id) ?? historicalNames.data?.[id] ?? `Item #${id}`;
+    // Menus in the order the restaurant's items arrive (by menu), with how many items each has.
+    const menus = useMemo(() => {
+        const byId = new Map<number, { id: number; name: string; count: number }>();
+        for (const item of menu.data ?? []) {
+            if (item.menu_id === null) continue;
+            const entry = byId.get(item.menu_id) ?? { id: item.menu_id, name: item.menu_name, count: 0 };
+            entry.count += 1;
+            byId.set(item.menu_id, entry);
+        }
+        return [...byId.values()];
+    }, [menu.data]);
+    const hasSeveralMenus = menus.length > 1;
+    const shownMenu = menus.some((m) => m.id === menuFilter) ? menuFilter : ALL_MENUS;
     const groups = useMemo(() => {
         const q = query.trim().toLowerCase();
-        const byCategory = new Map<string, { category: string; items: MenuItem[] }>();
+        const byCategory = new Map<string, { key: string; category: string; menuName: string; items: RestaurantMenuItem[] }>();
         for (const item of menu.data ?? []) {
-            if (q && !item.name.toLowerCase().includes(q) && !item.category.toLowerCase().includes(q)) continue;
-            const key = item.category.toLowerCase();
-            const group = byCategory.get(key) ?? { category: item.category, items: [] };
+            if (shownMenu !== ALL_MENUS && item.menu_id !== shownMenu) continue;
+            if (q && ![item.name, item.category, hasSeveralMenus ? item.menu_name : ""].some((text) => text.toLowerCase().includes(q))) continue;
+            // Keep each menu's categories apart, so two menus' "Starters" are not mixed together.
+            const key = `${hasSeveralMenus ? item.menu_id : ""}:${item.category.toLowerCase()}`;
+            const group = byCategory.get(key) ?? { key, category: item.category, menuName: item.menu_name, items: [] };
             group.items.push(item);
             byCategory.set(key, group);
         }
         return [...byCategory.values()];
-    }, [menu.data, query]);
+    }, [menu.data, query, shownMenu, hasSeveralMenus]);
 
-    const change = (item: MenuItem, portion: string, by: number) => {
+    const current = useMemo(() => new Map(menu.data?.map((item) => [item.id, item])), [menu.data]);
+    // Draft lines whose item ran out (or stopped being sold) after it was picked.
+    const unavailableDraft = draft.filter((l) => current.get(l.item.id)?.status !== "available");
+
+    const markStock = async (item: RestaurantMenuItem, status: "available" | "out_of_stock") => {
+        if (stockChanging !== undefined) return;
+        setStockChanging(item.id);
+        setSendError(undefined);
+        try {
+            await api.setRestaurantItemStatus(restaurantId, item.id, status);
+            await menu.reload();
+        } catch (err) {
+            setSendError((err as Error).message);
+        } finally {
+            setStockChanging(undefined);
+        }
+    };
+
+    const change = (item: RestaurantMenuItem, portion: string, by: number) => {
         if (isSending || isFinding || isCheckingOut || !canAdd) return;
+        if (by > 0 && current.get(item.id)?.status !== "available") return;
         setDraft((lines) => {
             const isLine = (l: DraftLine) => l.item.id === item.id && l.portion === portion;
             if (!lines.some(isLine)) return by > 0 ? [...lines, { item, portion, quantity: by }] : lines;
@@ -327,7 +379,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
     const draftCount = draft.reduce((n, l) => n + l.quantity, 0);
 
     const send = async () => {
-        if (!canAdd || isSending || isFinding || isCheckingOut || !draft.length) return;
+        if (!canAdd || isSending || isFinding || isCheckingOut || !draft.length || unavailableDraft.length) return;
         setIsSending(true);
         setSendError(undefined);
         try {
@@ -386,9 +438,10 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
             <PageHeader
                 title={isTakeaway ? "Takeaway order" : r && !isKnownOrderContext && !active.isLoading ? "Table not found" : `Table ${table}`}
                 description={r && (order ? `${r.name} · Invoice #${order.invoice_number}` : `${r.name} · ${r.location}`)}
-                actions={isNewTakeaway && r && (
-                    <TakeawayOrderLookup restaurantId={restaurantId} isDisabled={isSending} isFinding={isFinding} setIsFinding={setIsFinding} />
-                )}
+                actions={
+                    isNewTakeaway &&
+                    r && <TakeawayOrderLookup restaurantId={restaurantId} isDisabled={isSending} isFinding={isFinding} setIsFinding={setIsFinding} />
+                }
             />
             {error && (
                 <div className="mb-6">
@@ -396,13 +449,48 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                 </div>
             )}
 
-            {isTakeaway && !isNewTakeaway && active.isLoading && !order && <p role="status" className="text-sm text-tertiary">Loading order…</p>}
+            {isTakeaway && !isNewTakeaway && active.isLoading && !order && (
+                <p role="status" className="text-sm text-tertiary">
+                    Loading order…
+                </p>
+            )}
             {isKnownOrderContext && (
                 <div className={canAdd ? "grid grid-cols-1 items-start gap-6 max-lg:pb-20 lg:grid-cols-5" : "mx-auto max-w-2xl"}>
                     {/* Menu */}
                     {canAdd && (
                         <section aria-label="Menu" className="flex min-w-0 flex-col gap-5 lg:col-span-3">
                             <Input size="sm" icon={SearchLg} placeholder="Search items" aria-label="Search items" value={query} onChange={setQuery} />
+                            {hasSeveralMenus && (
+                                <div role="group" aria-label="Filter by menu" className="-mx-1 -mt-2 flex gap-1.5 overflow-x-auto px-1 pb-1">
+                                    {[{ id: ALL_MENUS, name: "All menus", count: menu.data?.length ?? 0 }, ...menus].map((m) => {
+                                        const isActive = shownMenu === m.id;
+                                        return (
+                                            <button
+                                                key={m.id}
+                                                type="button"
+                                                aria-pressed={isActive}
+                                                onClick={() => setMenuFilter(m.id)}
+                                                className={cx(
+                                                    "flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition duration-100 ease-linear",
+                                                    isActive
+                                                        ? "bg-primary text-secondary shadow-xs ring-1 ring-primary"
+                                                        : "text-quaternary hover:bg-primary_hover hover:text-secondary",
+                                                )}
+                                            >
+                                                {m.name}
+                                                <span
+                                                    className={cx(
+                                                        "rounded-full px-1.5 text-xs",
+                                                        isActive ? "bg-brand-secondary text-brand-secondary" : "bg-secondary text-tertiary",
+                                                    )}
+                                                >
+                                                    {m.count}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
                             {groups.length === 0 && (
                                 <p className="rounded-xl bg-primary px-4 py-10 text-center text-sm text-tertiary ring-1 ring-secondary">
                                     {menu.isLoading
@@ -413,13 +501,27 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                                 </p>
                             )}
                             {groups.map((group) => (
-                                <div key={group.category}>
-                                    <h2 className="mb-2 text-sm font-semibold text-secondary">{group.category}</h2>
+                                <div key={group.key}>
+                                    <h2 className="mb-2 flex flex-wrap items-center gap-2 text-sm font-semibold text-secondary">
+                                        {group.category}
+                                        {hasSeveralMenus && (
+                                            <Badge color="gray" size="sm">
+                                                {group.menuName}
+                                            </Badge>
+                                        )}
+                                    </h2>
                                     <ul className="divide-y divide-secondary rounded-xl bg-primary shadow-xs ring-1 ring-secondary">
                                         {group.items.map((item) => (
                                             <li key={item.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
-                                                <p className="text-sm font-medium text-primary">{item.name}</p>
-                                                <div className="flex flex-wrap gap-2">
+                                                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                                                    <p className={cx("text-sm font-medium", item.status === "out_of_stock" ? "text-tertiary" : "text-primary")}>
+                                                        {item.name}
+                                                    </p>
+                                                    {item.status === "out_of_stock" && (
+                                                        <span className="text-xs font-semibold text-error-primary">Out of stock</span>
+                                                    )}
+                                                </div>
+                                                <div className="flex flex-wrap items-center gap-2">
                                                     {Object.entries(item.prices).map(([portion, price]) => (
                                                         <Button
                                                             key={portion}
@@ -427,12 +529,31 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                                                             color="secondary"
                                                             iconLeading={Plus}
                                                             aria-label={`Add ${item.name} ${portionName(portion)}`.trim()}
-                                                            isDisabled={isSending || isFinding || isCheckingOut}
+                                                            isDisabled={isSending || isFinding || isCheckingOut || item.status === "out_of_stock"}
                                                             onClick={() => change(item, portion, 1)}
                                                         >
                                                             {`${portionName(portion)} ${formatRupees(price)}`.trim()}
                                                         </Button>
                                                     ))}
+                                                    {item.status === "out_of_stock" ? (
+                                                        <Button
+                                                            size="sm"
+                                                            color="link-color"
+                                                            isDisabled={stockChanging !== undefined}
+                                                            onClick={() => void markStock(item, "available")}
+                                                        >
+                                                            Back in stock
+                                                        </Button>
+                                                    ) : (
+                                                        <ButtonUtility
+                                                            size="xs"
+                                                            color="tertiary"
+                                                            icon={SlashCircle01}
+                                                            tooltip={`Mark ${item.name} out of stock`}
+                                                            isDisabled={stockChanging !== undefined}
+                                                            onClick={() => void markStock(item, "out_of_stock")}
+                                                        />
+                                                    )}
                                                 </div>
                                             </li>
                                         ))}
@@ -456,6 +577,9 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                                         <li key={`${l.item.id}-${l.portion}`} className="flex items-center justify-between gap-2 text-sm">
                                             <span className="min-w-0 text-primary">
                                                 {l.item.name} <span className="text-tertiary">{portionName(l.portion)}</span>
+                                                {current.get(l.item.id)?.status !== "available" && (
+                                                    <span className="ml-1 text-xs font-semibold text-error-primary">Out of stock</span>
+                                                )}
                                             </span>
                                             <span className="flex shrink-0 items-center gap-1">
                                                 <ButtonUtility
@@ -481,12 +605,41 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                                 </ul>
                                 {isNewTakeaway && (
                                     <div className="flex flex-col gap-3">
-                                        <Input label="Customer name (optional)" value={customerName} onChange={setCustomerName} isDisabled={isSending || isFinding} />
-                                        <Input label="Phone (optional)" type="tel" value={customerPhone} onChange={setCustomerPhone} isDisabled={isSending || isFinding} />
-                                        <Input label="Email (optional)" type="email" value={customerEmail} onChange={setCustomerEmail} isDisabled={isSending || isFinding} />
+                                        <Input
+                                            label="Customer name (optional)"
+                                            value={customerName}
+                                            onChange={setCustomerName}
+                                            isDisabled={isSending || isFinding}
+                                        />
+                                        <Input
+                                            label="Phone (optional)"
+                                            type="tel"
+                                            value={customerPhone}
+                                            onChange={setCustomerPhone}
+                                            isDisabled={isSending || isFinding}
+                                        />
+                                        <Input
+                                            label="Email (optional)"
+                                            type="email"
+                                            value={customerEmail}
+                                            onChange={setCustomerEmail}
+                                            isDisabled={isSending || isFinding}
+                                        />
                                     </div>
                                 )}
-                                <Button size="md" isLoading={isSending} isDisabled={isFinding} showTextWhileLoading onClick={() => void send()}>
+                                {unavailableDraft.length > 0 && (
+                                    <p className="text-sm text-error-primary">
+                                        {unavailableDraft.map((l) => l.item.name).join(", ")} ran out. Take {unavailableDraft.length === 1 ? "it" : "them"} out
+                                        to continue.
+                                    </p>
+                                )}
+                                <Button
+                                    size="md"
+                                    isLoading={isSending}
+                                    showTextWhileLoading
+                                    isDisabled={isFinding || unavailableDraft.length > 0}
+                                    onClick={() => void send()}
+                                >
                                     {`${order ? "Add items" : "Start order"} · ${formatRupees(draftTotal)}`}
                                 </Button>
                             </div>
