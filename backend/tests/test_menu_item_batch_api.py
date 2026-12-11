@@ -60,6 +60,12 @@ def save_mixed_batch(client, menu_ids, item_ids, menu, old, new, prices, added):
     return post_batch(client, menu_ids[menu], entries)
 
 
+@when(parsers.parse('I save the prices {prices} for "{name}" on "{menu}" in a batch'), target_fixture="batch")
+def save_item_prices(client, menu_ids, item_ids, prices, name, menu):
+    entry = {"id": item_ids[name], **new_item(name, json.loads(prices))}
+    return post_batch(client, menu_ids[menu], [entry])
+
+
 @when(parsers.parse('I save a batch to "{menu}" of new items {entries}'), target_fixture="batch")
 def save_items_with_categories(client, menu_ids, menu, entries):
     items = [{**new_item(name), "category": category} for name, category in json.loads(entries)]
@@ -80,7 +86,8 @@ def verify_menu_names(client, menu_ids, menu, names):
 
 
 @then(parsers.parse('"{name}" is still priced {prices} on "{menu}"'))
-def verify_original_price(client, menu_ids, item_ids, name, prices, menu):
+@then(parsers.parse('"{name}" is priced {prices} on "{menu}"'))
+def verify_item_price(client, menu_ids, item_ids, name, prices, menu):
     (item,) = [i for i in get_menu_items(client, menu_ids[menu]) if i["id"] == item_ids[name]]
     assert item["prices"] == json.loads(prices)
 

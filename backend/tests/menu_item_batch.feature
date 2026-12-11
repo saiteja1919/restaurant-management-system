@@ -15,6 +15,14 @@ Feature: Batch saving of menu items
     And "Lunch" lists the items "Masala tea, Samosa" in that order
     And "Masala tea" keeps its item ID and is priced {"Small":"30.00","Large":"55.00"}
 
+  Scenario: Change one price and add a portion on the same item
+    Given the "Lunch" menu exists
+    And "Lunch" already has the item "Tea" priced {"standard":"40.00"}
+    When I save the prices {"standard":"45.00","Large":"60.00"} for "Tea" on "Lunch" in a batch
+    Then the batch reports 0 created and 1 updated
+    And "Tea" keeps its item ID and is priced {"standard":"45.00","Large":"60.00"}
+    And "Tea" is priced {"standard":"45.00","Large":"60.00"} on "Lunch"
+
   Scenario Outline: Skip new items that repeat a name and category
     Given the "Lunch" menu exists
     And "Lunch" already has the item "Tea" priced {"standard":"40.00"}

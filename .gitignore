@@ -1,6 +1,6 @@
 /.agents/skills/ponytail/
 /.agents/skills/tdd-workflow/
-/backend/restaurants.sqlite3
+*sqlite3*
 /backend/.jwt-secret
 __pycache__/
 .pytest_cache/

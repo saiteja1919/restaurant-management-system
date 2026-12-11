@@ -173,7 +173,7 @@ export const MenuDetail = () => {
                         <EmptyState.Content>
                             <EmptyState.Title>This menu has no items yet</EmptyState.Title>
                             <EmptyState.Description>
-                                Add items one at a time, or create a sample CSV, replace the example rows with your dishes, and import it.
+                                Add items one at a time or fill in a CSV template and import it.
                             </EmptyState.Description>
                         </EmptyState.Content>
                         <EmptyState.Footer className="flex-wrap justify-center">

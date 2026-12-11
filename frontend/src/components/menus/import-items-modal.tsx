@@ -30,7 +30,7 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 const ActionBadge = ({ row }: { row: CsvRow }) => {
     switch (rowAction(row)) {
         case "update":
-            return <Badge color="blue" size="sm">Update #{row.id}</Badge>;
+            return <Badge color="blue" size="sm">Update</Badge>;
         case "new":
             return <Badge color="success" size="sm">New</Badge>;
         case "error":
@@ -100,14 +100,7 @@ const EditableCells = memo(({ row: { line, values, duplicate }, errors, onEdit }
                         isInvalid={on("category").length > 0}
                     />
                     <Messages errors={on("category")} />
-                    {on("id").length > 0 && (
-                        <>
-                            <Messages errors={on("id")} />
-                            <Button color="link-color" size="sm" className="self-start" onClick={() => onChange({ id: "" })}>
-                                Add as a new item
-                            </Button>
-                        </>
-                    )}
+                    <Messages errors={on("item")} />
                     {duplicate && <p className="text-warning-primary">{duplicate}</p>}
                 </div>
             </td>
@@ -240,18 +233,22 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
                 if (!row) continue;
                 const message = issue.msg.replace(/^Value error, /, "");
                 const name = field[0];
-                if (name === "id" || name === "name" || name === "category") (failed[row.line] ??= []).push({ field: name, message });
-                else {
+                if (name === "id") {
+                    (failed[row.line] ??= []).push({ field: "item", message: "The matched item could not be updated. Refresh the menu and try again." });
+                } else if (name === "name" || name === "category") {
+                    (failed[row.line] ??= []).push({ field: name, message });
+                } else {
                     const where = field.filter((f) => typeof f === "string" && f !== "prices").join(" ");
                     (failed[row.line] ??= []).push({ field: "price", message: where ? `${where}: ${message}` : message });
                 }
             }
             setFailures(failed);
             setEditable((lines) => new Set([...lines, ...Object.keys(failed).map(Number)]));
+            const reason = e.status === 409 ? "An in-progress order uses a portion whose price changed." : e.message;
             setImportError(
                 Object.keys(failed).length
                     ? `Nothing was saved. Fix the ${Object.keys(failed).length === 1 ? "row" : "rows"} marked below and import again.`
-                    : `Nothing was saved. ${e.message}`,
+                    : `Nothing was saved. ${reason}`,
             );
             // Back to the table, so the rows can be fixed and sent again.
             setStage("preview");
@@ -301,14 +298,12 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
                                         <TemplateBuilder items={items} menuId={menu.id} />
                                         <ul className="list-disc space-y-1 pl-5 text-sm text-tertiary">
                                             <li>
-                                                Columns: <code className="text-secondary">id, name, category, description, image_url</code> and one{" "}
-                                                <code className="text-secondary">price:&lt;portion&gt;</code> column per portion. Any name works, so add as many columns as you need (e.g. <code className="text-secondary">price:Half</code>,{" "}
-                                                <code className="text-secondary">price:30 ml</code>, <code className="text-secondary">price:1 L</code>).
+                                                Include <code className="text-secondary">name</code>, <code className="text-secondary">category</code> and a{" "}
+                                                <code className="text-secondary">price:&lt;portion&gt;</code> column for each portion, such as <code className="text-secondary">price:Half</code>.
                                             </li>
                                             <li>
-                                                Leave <code className="text-secondary">id</code> empty to add a new item; fill it in to update that item on this menu.
+                                                A matching name and category updates the existing item. A new combination adds an item.
                                             </li>
-                                            <li>A new item with the same name and category as one already on this menu is skipped, not added twice.</li>
                                             <li>Prices are rupees with up to 2 decimals (99.50). Leave a price cell empty if the item doesn't come in that portion.</li>
                                             <li>When updating, the row's prices replace all of the item's existing portion prices.</li>
                                         </ul>
@@ -420,7 +415,6 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
                                         <p className="text-sm text-tertiary">
                                             {validRows.length === 0 && problemRows === 0 ? "There is nothing to import from this file. " : ""}
                                             {unchangedRows > 0 ? "Unchanged rows are left as they are. " : ""}
-                                            {duplicateRows > 0 ? "Duplicates (same name and category) won't be added again. To change an existing item, use Export CSV and keep its id. " : ""}
                                             {invalidRows > 0 ? "Rows still showing an error are skipped. " : ""}
                                             {validRows.length > 0 ? "New and updated rows are saved together: if the server rejects any of them, none are saved." : ""}
                                         </p>

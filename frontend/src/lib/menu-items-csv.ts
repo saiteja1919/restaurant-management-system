@@ -3,15 +3,15 @@ import type { MenuItem, MenuItemInput, PortionPrices } from "./api";
 /**
  * CSV format for bulk adding / updating menu items.
  *
- *   id,name,category,description,image_url,price:standard,price:Half,price:30 ml,price:1 L
+ *   name,category,description,image_url,price:standard,price:Half,price:30 ml,price:1 L
  *
- * - `id` empty → a new item is added to the menu. `id` set → that item (already on this menu) is updated.
+ * - Rows match existing items on the menu by name and category. A new pair adds an item.
  * - Every `price:<portion>` column is one portion size, with any label. Leave a cell empty if the item has no such portion.
  *   A plain `price` column means the `standard` portion.
  * - Prices are rupees with up to two decimals (e.g. 99.50). At least one price per row.
  */
 
-const BASE_HEADERS = ["id", "name", "category", "description", "image_url"];
+const BASE_HEADERS = ["name", "category", "description", "image_url"];
 
 export const DEFAULT_PORTIONS = ["standard", "Half", "Full"];
 
@@ -20,28 +20,6 @@ export const PORTION_PRESETS = [
     { name: "Food", portions: DEFAULT_PORTIONS },
     { name: "Spirits", portions: ["30 ml", "60 ml", "90 ml"] },
     { name: "Bottles & cans", portions: ["330 ml", "500 ml", "650 ml", "1 L"] },
-];
-
-interface SampleItem {
-    name: string;
-    category: string;
-    description: string;
-    prices: PortionPrices;
-}
-
-// A sample appears in the template when all of its portions were chosen.
-const SAMPLE_ITEMS: SampleItem[] = [
-    { name: "Masala Chai", category: "Beverages", description: "Assam tea brewed with ginger and cardamom", prices: { standard: "40.00" } },
-    { name: "Fresh Lime Soda", category: "Beverages", description: "Sweet or salted", prices: { standard: "60.00" } },
-    { name: "Paneer Tikka", category: "Starters", description: "Char-grilled cottage cheese with mint chutney", prices: { Half: "180.00", Full: "320.00" } },
-    { name: "Chicken 65", category: "Starters", description: "Spicy deep-fried chicken, curry leaves", prices: { Half: "200.00", Full: "350.00" } },
-    { name: "Dal Makhani", category: "Mains", description: "Slow-cooked black lentils, butter, cream", prices: { Half: "160.00", Full: "280.00" } },
-    { name: "Chicken Biryani", category: "Mains", description: "Dum-cooked basmati rice with spiced chicken, raita", prices: { Half: "220.00", Full: "380.00" } },
-    { name: "Butter Naan", category: "Breads", description: "", prices: { standard: "45.00" } },
-    { name: "Gulab Jamun", category: "Desserts", description: "Two pieces, served warm", prices: { standard: "90.00" } },
-    { name: "House Whisky", category: "Spirits", description: "Served neat or on the rocks", prices: { "30 ml": "150.00", "60 ml": "280.00", "90 ml": "400.00" } },
-    { name: "Lager Beer", category: "Beer", description: "", prices: { "330 ml": "180.00", "650 ml": "320.00" } },
-    { name: "Mineral Water", category: "Soft drinks", description: "", prices: { "500 ml": "20.00", "1 L": "35.00" } },
 ];
 
 export const TEMPLATE_FILE_NAME = "menu-items-template.csv";
@@ -56,17 +34,16 @@ const PRICE_RE = /^[0-9]+(\.[0-9]{1,2})?$/;
 export interface CsvValues {
     /** 1-based line number in the file (header is line 1). */
     line: number;
-    id: string;
     name: string;
     category: string;
-    description: string;
-    image_url: string;
+    description?: string;
+    image_url?: string;
     /** One per price column, including empty ones. */
     prices: { label: string; amount: string }[];
 }
 
 export interface RowError {
-    field: "id" | "name" | "category" | "price";
+    field: "item" | "name" | "category" | "price";
     message: string;
 }
 
@@ -78,7 +55,7 @@ export interface CsvRow {
     errors: RowError[];
     /** Set when this new item would repeat a name and category: why it won't be added. */
     duplicate?: string;
-    /** For a row with an id: what differs from the saved item. Empty when nothing does. */
+    /** What differs from the matching saved item. Empty when nothing does. */
     changes?: ItemChange[];
 }
 
@@ -138,28 +115,21 @@ export function parseCsv(text: string): string[][] {
     return rows.filter((r) => r.some((c) => c.trim() !== ""));
 }
 
+function parseMenuCsvCells(text: string): string[][] {
+    const cells = parseCsv(text);
+    const ignoredColumns = cells[0]?.map((title) => title.trim().toLowerCase() === "id");
+    if (!ignoredColumns?.includes(true)) return cells;
+
+    return cells
+        .map((row) => row.filter((_, index) => !ignoredColumns[index]))
+        .filter((row) => row.some((cell) => cell.trim() !== ""));
+}
+
 // ---------- template / export ----------
 
-/** Template with one price column per portion, and sample rows that use them. */
+/** Empty template with one price column per portion. */
 export function templateCsv(portions: string[] = DEFAULT_PORTIONS): string {
-    const keys = portions.map((p) => p.toLowerCase());
-    const row = ({ name, category, description, prices }: SampleItem) => {
-        const byKey = new Map(Object.entries(prices).map(([label, amount]) => [label.toLowerCase(), amount]));
-        return ["", name, category, description, "", ...keys.map((k) => byKey.get(k) ?? "")];
-    };
-
-    const samples = SAMPLE_ITEMS.filter((s) => Object.keys(s.prices).every((label) => keys.includes(label.toLowerCase())));
-    const covered = new Set(samples.flatMap((s) => Object.keys(s.prices).map((label) => label.toLowerCase())));
-    const uncovered = portions.filter((p) => !covered.has(p.toLowerCase()));
-    if (uncovered.length) {
-        samples.push({
-            name: "Example item",
-            category: "Example category",
-            description: "Replace this row with your own item",
-            prices: Object.fromEntries(uncovered.map((p) => [p, "100.00"])),
-        });
-    }
-    return toCsv([[...BASE_HEADERS, ...portions.map((p) => `price:${p}`)], ...samples.map(row)]);
+    return toCsv([[...BASE_HEADERS, ...portions.map((portion) => `price:${portion}`)]]);
 }
 
 /** Adds labels to a portion list, tidying spaces and skipping blanks and repeats (ignoring case). */
@@ -186,7 +156,6 @@ export function itemsToCsv(items: MenuItem[]): string {
 
     const header = [...BASE_HEADERS, ...portions.map((p) => `price:${p}`)];
     const rows = items.map((item) => [
-        String(item.id),
         item.name,
         item.category,
         item.description ?? "",
@@ -257,7 +226,7 @@ export interface EditableCsv {
 
 /** Opens a CSV so its portion columns can be changed. Throws an Error with a readable message if it isn't a menu items file. */
 export function openCsv(fileName: string, text: string): EditableCsv {
-    const cells = parseCsv(text);
+    const cells = parseMenuCsvCells(text);
     if (cells.length === 0) throw new Error("The file is empty.");
     const names = cells[0].map((h) => h.trim().toLowerCase());
     if (!names.includes("name") || !names.includes("category")) {
@@ -403,12 +372,11 @@ export interface ParsedCsv {
 }
 
 export function parseMenuItemsCsv(text: string): ParsedCsv {
-    const cells = parseCsv(text);
+    const cells = parseMenuCsvCells(text);
     if (cells.length === 0) return { rows: [], fileErrors: ["The file is empty."] };
 
     const header = cells[0].map((h) => h.trim());
     const col = (name: string) => header.findIndex((h) => h.toLowerCase() === name);
-    const idCol = col("id");
     const nameCol = col("name");
     const categoryCol = col("category");
     const descriptionCol = col("description");
@@ -433,11 +401,10 @@ export function parseMenuItemsCsv(text: string): ParsedCsv {
         const get = (index: number) => (index >= 0 ? (r[index] ?? "").trim() : "");
         return {
             line: i + 2,
-            id: get(idCol),
             name: get(nameCol),
             category: get(categoryCol),
-            description: get(descriptionCol),
-            image_url: get(imageCol),
+            description: descriptionCol < 0 ? undefined : get(descriptionCol),
+            image_url: imageCol < 0 ? undefined : get(imageCol),
             prices: priceCols.map(({ label, index }) => ({ label, amount: get(index) })),
         };
     });
@@ -445,37 +412,43 @@ export function parseMenuItemsCsv(text: string): ParsedCsv {
 }
 
 function validateRows(rows: CsvValues[], items: MenuItem[]): CsvRow[] {
-    const idsOnMenu = new Set(items.map((i) => i.id));
+    const itemsByNameAndCategory = new Map<string, MenuItem | null>();
+    for (const item of items) {
+        const key = duplicateKey(item);
+        itemsByNameAndCategory.set(key, itemsByNameAndCategory.has(key) ? null : item);
+    }
     const seenIds = new Set<number>();
 
     return rows.map((values) => {
         const errors: RowError[] = [];
-
-        let id: number | null = null;
-        if (values.id) {
-            const parsed = Number(values.id);
-            if (!Number.isInteger(parsed)) errors.push({ field: "id", message: `id “${values.id}” is not a number` });
-            else {
-                id = parsed;
-                if (!idsOnMenu.has(id)) errors.push({ field: "id", message: `Item #${id} isn't on this menu` });
-                else if (seenIds.has(id)) errors.push({ field: "id", message: `Item #${id} appears more than once` });
-                else seenIds.add(id);
-            }
-        }
 
         const name = values.name.trim();
         const category = values.category.trim();
         if (!name) errors.push({ field: "name", message: "Name is required" });
         if (!category) errors.push({ field: "category", message: "Category is required" });
 
+        const saved = itemsByNameAndCategory.get(duplicateKey({ name, category }));
+        if (saved === null) errors.push({ field: "name", message: "More than one item on this menu has this name and category" });
+
         const { prices, errors: priceErrors } = validatePrices(values.prices.map(({ label, amount }) => [label, amount]));
         errors.push(...priceErrors.map((message) => ({ field: "price" as const, message })));
+
+        if (saved && errors.length === 0) {
+            if (seenIds.has(saved.id)) errors.push({ field: "name", message: "This item appears more than once in the file" });
+            else seenIds.add(saved.id);
+        }
 
         return {
             line: values.line,
             values,
-            id,
-            item: { name, category, description: values.description || null, image_url: values.image_url || null, prices },
+            id: saved?.id ?? null,
+            item: {
+                name: saved?.name ?? name,
+                category: saved?.category ?? category,
+                description: values.description === undefined ? saved?.description ?? null : values.description || null,
+                image_url: values.image_url === undefined ? saved?.image_url ?? null : values.image_url || null,
+                prices,
+            },
             errors,
         };
     });
