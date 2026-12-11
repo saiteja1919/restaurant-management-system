@@ -210,7 +210,12 @@ const TableOrderEditor = ({ restaurantId, table }: { restaurantId: number; table
     const canEdit = !!order && bill?.status === "in_progress" && !active.isLoading && !active.error && !restaurant.error;
     const canAdd = isKnownTable && !active.isLoading && !active.error && !restaurant.error && (!order || canEdit);
     const names = useMemo(() => new Map(menu.data?.map((item) => [item.id, item.name])), [menu.data]);
-    const itemName = (id: number) => names.get(id) ?? `Item #${id}`;
+    const missingNamesOrderId = !menu.isLoading && order?.items.some((item) => !names.has(item.menu_item_id)) ? order.id : undefined;
+    const historicalNames = useAsync(
+        async () => missingNamesOrderId === undefined ? undefined : api.getOrderItemNames(missingNamesOrderId),
+        [missingNamesOrderId],
+    );
+    const itemName = (id: number) => names.get(id) ?? historicalNames.data?.[id] ?? `Item #${id}`;
     const groups = useMemo(() => {
         const q = query.trim().toLowerCase();
         const byCategory = new Map<string, { category: string; items: MenuItem[] }>();

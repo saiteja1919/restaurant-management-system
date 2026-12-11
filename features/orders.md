@@ -11,7 +11,7 @@
 
 ## Order lifecycle
 
-Placing an order saves it and its items in the database with status `in_progress`. Captains can edit customer details, items, and the promo code while the order is in progress. Captains must give a nonblank reason to mark an order `abandoned` before checkout and can revise the reason afterward. The abandoned order keeps its items, order ID, and pickup or table number for reference. Finalizing the bill changes the order status to `checked_out` and locks order and promo edits. Only in-progress orders can block a menu price change. See [checkout and payment](checkout-and-payment.md) for bill finalization.
+Placing an order saves it and its items in the database with status `in_progress`. Captains can edit customer details, items, and the promo code while the order is in progress. Captains must give a nonblank reason to mark an order `abandoned` before checkout and can revise the reason afterward. The abandoned order keeps its items, order ID, and pickup or table number for reference. Finalizing the bill changes the order status to `checked_out` and locks order and promo edits. See [checkout and payment](checkout-and-payment.md) for bill finalization.
 
 ## Dine-in tables
 
@@ -29,7 +29,7 @@ Placing an order saves it and its items in the database with status `in_progress
 | `order_items` | `id`, `order_id`, `menu_item_id`, `portion`, `quantity`, `unit_price_paise`, `comment`, `removed`, `removal_comment` | `id` is the primary key. `order_id` references `orders.id` and `menu_item_id` references `menu_items.id`. Quantity is positive. The unit price records the menu price in whole paise when the line was added. Comments on additions and removals are nullable. Removed lines are kept so their comments are preserved. |
 | `restaurant_pickup_counters` | `restaurant_id`, `last_pickup_number` | `restaurant_id` is the primary key and references `restaurants.id`. The counter and new order are saved in the same transaction. |
 
-The existing restaurant IDs identify the locations. New order tables are created alongside the existing restaurant and menu tables. The stored unit price records what was used during order entry. The owners' decision on repricing in-progress orders and the rules for the final bill are still open.
+The existing restaurant IDs identify the locations. New order tables are created alongside the existing restaurant and menu tables. The stored unit price records what was used during order entry.
 
 ## Order numbers
 
@@ -46,6 +46,7 @@ The order ID is unique across the database. Each restaurant location issues its 
 | `GET /restaurants/{restaurant_id}/tables/orders/current` | List occupied tables at the location with the order ID, status, item count, and subtotal for each table. |
 | `GET /orders/{order_id}` | Retrieve the saved order by its primary key, including its status and current items. The frontend can use the `id` returned by order creation, pickup lookup, or table lookup. |
 | `GET /orders/{order_id}/billing` | Read a dine-in order's subtotal, discount, amount due, settlement state, and payment if recorded. |
+| `GET /orders/{order_id}/menu-item-names` | Look up names by menu item ID for the order's current lines, including discontinued items. Requires access to the order. |
 | `PATCH /orders/{order_id}` | Update the supplied `customer_name`, `customer_phone`, or `customer_email` fields on an in-progress order. Use `null` or blank text to clear a field. Omitted fields keep their saved values. Returns `204` with an empty body. |
 | `PATCH /orders/{order_id}/table` | Move an in-progress dine-in order to the supplied `table_number` at the same restaurant. Returns `204`, `409` for an occupied destination or an order that cannot be transferred, and `422` for an invalid table number. |
 | `POST /orders/{order_id}/items` | Add a line to an in-progress order. Accepts an optional `comment`. Returns `201` with the new line. |
@@ -59,9 +60,9 @@ The server sets `type` from the order creation route and includes it in order re
 
 Order line responses show `unit_price` as a decimal rupee string with two decimal places. Unknown restaurants, orders, or order lines return `404`. An unavailable menu item or portion returns `422`. Customer-detail and item edits on an abandoned or checked-out order return `409`. Abandoning a checked-out order returns `409`.
 
-## Temporary rule for menu price changes
+## Menu item changes
 
-Until owners decide how price changes should affect orders in progress, reject a menu update with `409 Conflict` if it changes or removes a portion price used by an in-progress order. The rule applies to individual and batch menu item updates, including changes to shared menus. A rejected batch saves none of its changes. Allowed price updates appear in the menu immediately.
+An in-progress order or unpaid bill blocks changes and removal for the menu items it still references. Paying or abandoning an order, settling a zero balance, or removing a line releases that reference and keeps the saved line for order history. See [Menus](menus.md) for the authoring rules.
 
 ## Out of scope for now
 
@@ -69,6 +70,5 @@ Until owners decide how price changes should affect orders in progress, reject a
 
 ## Open questions
 
-- Ask owners what should happen when a portion price changes while an order using that portion is in progress. If an order was placed at ₹99.50 and the owner wants to change the menu price to ₹110.00 before payment, should the order keep ₹99.50, move to ₹110.00 with captain confirmation, or should the price change wait until the order is complete?
 - Do orders need to reach the kitchen, with a status such as preparing or served?
 - Should the frontend show table occupancy at a glance, and can bills be split or tables merged?

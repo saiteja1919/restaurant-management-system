@@ -6,11 +6,22 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { createServer } from "vite";
 
-test("offers a remove action for an existing item on the menu page", async () => {
+test("offers removal for active menu items and restoration for discontinued items", async () => {
     const menu = {
         id: 7,
         name: "Lunch",
-        items: [{ id: 42, menu_id: 7, name: "Masala Chai", category: "Beverages", prices: { standard: "40.00" } }],
+        items: [
+            { id: 42, menu_id: 7, name: "Masala Chai", category: "Beverages", prices: { standard: "40.00" }, is_discontinued: false },
+            {
+                id: 43,
+                menu_id: 7,
+                name: "Lemon Tea",
+                category: "Beverages",
+                description: "Black tea with fresh lemon",
+                prices: { Cup: "35.00", Pot: "65.00" },
+                is_discontinued: true,
+            },
+        ],
     };
     const server = await createServer({
         root: fileURLToPath(new URL("../", import.meta.url)),
@@ -39,6 +50,12 @@ test("offers a remove action for an existing item on the menu page", async () =>
 
         assert.ok(html.includes("Masala Chai"), "The menu item should be visible");
         assert.ok(html.includes('aria-label="Remove Masala Chai"'), "The item should have an accessible removal button");
+        assert.ok(html.includes('aria-label="Restore Lemon Tea"'), "The discontinued item should have an accessible restoration button");
+        assert.ok(!html.includes('aria-label="Remove Lemon Tea"'), "The discontinued item should be excluded from the active item list");
+        const discontinued = html.slice(html.indexOf("<details"), html.indexOf("</details>"));
+        assert.match(discontinued, /Black tea with fresh lemon/);
+        assert.match(discontinued, /Cup<\/span><span[^>]*>₹35<\/span>/);
+        assert.match(discontinued, /Pot<\/span><span[^>]*>₹65<\/span>/);
     } finally {
         await server.close();
     }

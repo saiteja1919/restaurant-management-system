@@ -10,7 +10,7 @@ The next frontend task is to **connect takeaway order entry to the existing API*
 | :--- | :--- |
 | [Restaurant setup](features/restaurants.md) | Backend and frontend implemented |
 | [Menu setup and restaurant assignment](features/menus.md) | Backend and frontend implemented |
-| [Menu items and portion prices](features/menus.md) | Backend and frontend implemented for item creation and editing. |
+| [Menu items and portion prices](features/menus.md) | Backend and frontend support item creation, editing, discontinuation, and restoration. |
 | [Menu item CSV import and export](frontend/README.md#bulk-menu-items-csv) | Frontend supports CSV import and export. The backend saves imported items in a single batch. |
 | [Takeaway orders](features/orders.md) | Backend implemented for placement with optional customer details, lookup by order ID or by pickup number at a location, item and customer detail edits, and abandonment with a reason. Frontend integration is pending. |
 | [Dine-in orders](features/orders.md) | Backend and frontend support order entry by table, occupied table lookup, transfers, checkout, and payment recording. |
@@ -20,7 +20,7 @@ The next frontend task is to **connect takeaway order entry to the existing API*
 | [Meal subscriptions](features/subscriptions.md) | Planned. Monthly billing and payment. |
 | [Expenses](features/expenses.md) | Planned. Can be developed independently of checkout. |
 
-The backend temporarily blocks menu price changes for portions used by orders in progress while owners decide the repricing policy. [Temporary price-change rule](features/orders.md#temporary-rule-for-menu-price-changes)
+Active orders and unpaid bills block changes to the menu items they reference. [Menu item changes](features/orders.md#menu-item-changes)
 
 ## Pending migration from `feature/login-roles-billing`
 

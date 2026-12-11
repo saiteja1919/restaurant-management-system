@@ -177,7 +177,7 @@ def add_portion_priced_item(client, menu_ids, menu):
     assert response.status_code == 201
     item = response.json()
     assert isinstance(item["id"], int)
-    assert item == {"id": item["id"], "menu_id": menu_id, **details}
+    assert item == {"id": item["id"], "menu_id": menu_id, "is_discontinued": False, **details}
     return item
 
 
@@ -231,6 +231,123 @@ def unassign_item(client, item):
     response = client.patch(f"/menu-items/{item['id']}", json={"menu_id": None})
     assert response.status_code == 200
     assert response.json() == {**item, "menu_id": None}
+
+
+@when(parsers.parse('the item is on a {state} {order_type} order at "{restaurant}"'), target_fixture="item_order")
+def place_order_for_menu_item(client, item, restaurant_ids, state, order_type, restaurant):
+    location = f"/restaurants/{restaurant_ids[restaurant]}"
+    if order_type == "dine-in":
+        location += "/tables/1"
+    response = client.post(
+        f"{location}/orders",
+        json={"items": [{"menu_item_id": item["id"], "portion": "Half", "quantity": 1}]},
+    )
+    assert response.status_code == 201, response.text
+    order_id = response.json()["id"]
+    order_url = f"/orders/{order_id}"
+    if state == "abandoned":
+        response = client.post(f"{order_url}/abandon", json={"reason": "Customer left"})
+        assert response.status_code == 204, response.text
+    elif state == "removed-line":
+        (line,) = client.get(order_url).json()["items"]
+        response = client.post(f"{order_url}/items/{line['id']}/remove")
+        assert response.status_code == 204, response.text
+    elif state in {"unpaid", "paid", "zero-balance"}:
+        checkout = {"order_total": "99.50"}
+        if state == "zero-balance":
+            promo = client.post("/promo-codes", json={"code": "FREE", "discount": "99.50"})
+            assert promo.status_code == 201, promo.text
+            response = client.put(f"{order_url}/promo-code", json={"code": "FREE"})
+            assert response.status_code == 200, response.text
+            checkout["amount_due"] = "0.00"
+        response = client.post(f"{order_url}/checkout", json=checkout)
+        assert response.status_code == 200, response.text
+        if state == "paid":
+            response = client.post(f"{order_url}/payment", json={"method": "cash", "amount": "99.50"})
+            assert response.status_code == 200, response.text
+    return order_id
+
+
+@when("I try to remove, edit, and batch edit the item", target_fixture="item_changes")
+def try_to_change_active_item(client, item):
+    url = f"/menu-items/{item['id']}"
+    replacement = {key: value for key, value in item.items() if key not in {"menu_id", "is_discontinued"}}
+    replacement["prices"] = {**item["prices"], "Full": "180.00"}
+    return [
+        client.patch(url, json={"is_discontinued": True}),
+        client.patch(url, json={"name": "Grilled paneer"}),
+        client.post(
+            f"/menus/{item['menu_id']}/items/batch",
+            json={"items": [
+                {"name": "Soup", "category": "Starters", "prices": {"standard": "50.00"}},
+                replacement,
+            ]},
+        ),
+    ]
+
+
+@then("the API rejects all changes because the item is on an active order")
+def verify_active_order_blocks_changes(item_changes, item):
+    for response in item_changes:
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"] == (
+            f"Cannot change “{item['name']}” while it is on an in-progress order or an unpaid bill."
+        )
+
+
+@then("the order still contains its saved item reference")
+def verify_saved_order_reference(client, saved_database, item_order, item):
+    (menu_item_id, unit_price_paise) = saved_database.execute(
+        "SELECT menu_item_id, unit_price_paise FROM order_items WHERE order_id = ?",
+        (item_order,),
+    ).fetchone()
+    assert (menu_item_id, unit_price_paise) == (item["id"], 9950)
+    order_url = f"/orders/{item_order}"
+    names = client.get(f"{order_url}/menu-item-names")
+    assert names.status_code == 200, names.text
+    order = client.get(order_url).json()
+    expected_names = {str(item["id"]): item["name"]} if order["items"] else {}
+    assert names.json() == expected_names
+
+
+@when("I discontinue the item")
+def discontinue_item(client, item):
+    response = client.patch(f"/menu-items/{item['id']}", json={"is_discontinued": True})
+    assert response.status_code == 200, response.text
+    assert response.json() == {**item, "is_discontinued": True}
+
+
+@then(parsers.parse('"{menu}" lists the original item as discontinued for admins'))
+def verify_discontinued_item(client, menu_ids, menu, item):
+    response = client.get(f"/menus/{menu_ids[menu]}", params={"include_discontinued": True})
+    assert response.status_code == 200, response.text
+    assert response.json()["items"] == [{**item, "is_discontinued": True}]
+
+
+@then(parsers.parse('the discontinued item cannot be ordered at "{restaurant}"'))
+def verify_discontinued_item_cannot_be_ordered(client, restaurant_ids, restaurant, item):
+    response = client.post(
+        f"/restaurants/{restaurant_ids[restaurant]}/orders",
+        json={"items": [{"menu_item_id": item["id"], "portion": "Half", "quantity": 1}]},
+    )
+    assert response.status_code == 422, response.text
+
+
+@when("I restore the discontinued item")
+def restore_item(client, item):
+    response = client.patch(f"/menu-items/{item['id']}", json={"is_discontinued": False})
+    assert response.status_code == 200, response.text
+    assert response.json() == item
+
+
+@then("I can import the same details as a new item with a different ID")
+def import_replacement_as_new_item(client, item):
+    details = {key: value for key, value in item.items() if key not in {"id", "menu_id", "is_discontinued"}}
+    response = client.post(f"/menus/{item['menu_id']}/items/batch", json={"items": [details]})
+    assert response.status_code == 200, response.text
+    (replacement,) = response.json()["items"]
+    assert replacement["id"] != item["id"]
+    assert replacement == {**item, "id": replacement["id"]}
 
 
 @then("the item is saved without a menu assignment")

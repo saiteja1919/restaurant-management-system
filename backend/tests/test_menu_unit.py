@@ -204,3 +204,22 @@ def test_unassign_rejects_a_menu_used_by_an_unpaid_bill_and_keeps_assignment():
         assert repository.list_menus_by_restaurant(restaurant.id) == [menu]
     finally:
         engine.dispose()
+
+
+def test_discontinued_column_migration_preserves_existing_item_ids_and_status():
+    engine = create_database_engine("sqlite:///:memory:")
+    try:
+        with engine.begin() as connection:
+            connection.exec_driver_sql("CREATE TABLE menu_items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+            connection.exec_driver_sql("INSERT INTO menu_items (id, name) VALUES (9, 'Soup')")
+
+        menus.migrate_menu_items(engine)
+        with engine.begin() as connection:
+            assert connection.exec_driver_sql("SELECT id, name, is_discontinued FROM menu_items").one() == (9, "Soup", 0)
+            connection.exec_driver_sql("UPDATE menu_items SET is_discontinued = 1 WHERE id = 9")
+
+        menus.migrate_menu_items(engine)
+        with engine.connect() as connection:
+            assert connection.exec_driver_sql("SELECT id, name, is_discontinued FROM menu_items").one() == (9, "Soup", 1)
+    finally:
+        engine.dispose()

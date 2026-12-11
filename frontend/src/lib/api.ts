@@ -23,6 +23,7 @@ export type PortionPrices = Record<string, string>;
 export interface MenuItem {
     id: number;
     menu_id: number | null;
+    is_discontinued: boolean;
     name: string;
     category: string;
     image_url: string | null;
@@ -30,7 +31,7 @@ export interface MenuItem {
     prices: PortionPrices;
 }
 
-export type MenuItemInput = Omit<MenuItem, "id" | "menu_id">;
+export type MenuItemInput = Omit<MenuItem, "id" | "menu_id" | "is_discontinued">;
 export type MenuItemUpdate = Partial<Omit<MenuItem, "id">>;
 
 export interface MenuWithItems extends Menu {
@@ -239,7 +240,8 @@ export const api = {
     unassignMenu: (restaurantId: number, menuId: number) =>
         request<void>(`/restaurants/${restaurantId}/menus/${menuId}`, { method: "DELETE" }),
 
-    getMenu: (menuId: number) => request<MenuWithItems>(`/menus/${menuId}`),
+    getMenu: (menuId: number, includeDiscontinued = false) =>
+        request<MenuWithItems>(`/menus/${menuId}${includeDiscontinued ? "?include_discontinued=true" : ""}`),
     addMenuItem: (menuId: number, item: MenuItemInput) => request<MenuItem>(`/menus/${menuId}/items`, { method: "POST", body: JSON.stringify(item) }),
     saveMenuItems: (menuId: number, items: MenuItemBatchEntry[]) =>
         request<MenuItemBatchResult>(`/menus/${menuId}/items/batch`, { method: "POST", body: JSON.stringify({ items }) }),
@@ -258,6 +260,7 @@ export const api = {
     },
     getTableOrder: (orderId: number) => request<TableOrder>(`/orders/${orderId}`),
     getOrderBilling: (orderId: number) => request<TableOrderBilling>(`/orders/${orderId}/billing`),
+    getOrderItemNames: (orderId: number) => request<Record<number, string>>(`/orders/${orderId}/menu-item-names`),
     async submitTableDraft(
         restaurantId: number, tableNumber: number, orderId: number | null, items: OrderLineInput[], onSaved: (count: number) => void,
     ) {

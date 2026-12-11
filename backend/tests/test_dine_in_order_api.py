@@ -280,12 +280,15 @@ def verify_unsettled_billing(captain, order, status):
 
 
 @then("billing details show the paid order and its payment")
-def verify_paid_billing(captain, order):
+def verify_paid_billing(captain, order, sandwich):
     details = billing_details(captain, order)
     assert details["status"] == "checked_out"
     assert details["amount_due"] == "149.00"
     assert details["settled"] is True
     assert details["payment"] == {"order_id": order["id"], "method": "card", "amount": "149.00"}
+    names = captain.get(f"/orders/{order['id']}/menu-item-names")
+    assert names.status_code == 200, names.text
+    assert names.json() == {str(sandwich["id"]): sandwich["name"]}
 
 
 @then("the captain still cannot edit the checked-out order")

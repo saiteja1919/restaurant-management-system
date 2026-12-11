@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, BookOpen01, Download01, Edit01, FileDownload02, Image01, Plus, SearchLg, Upload01 } from "@untitledui/icons";
+import { ArrowLeft, BookOpen01, Download01, Edit01, FileDownload02, Image01, Plus, RefreshCw01, SearchLg, Trash01, Upload01 } from "@untitledui/icons";
 import { useParams } from "react-router";
 import { EmptyState } from "@/components/application/empty-state/empty-state";
 import { Badge } from "@/components/base/badges/badges";
@@ -7,6 +7,7 @@ import { Button } from "@/components/base/buttons/button";
 import { ButtonUtility } from "@/components/base/buttons/button-utility";
 import { Input } from "@/components/base/input/input";
 import { ErrorBanner } from "@/components/feedback/error-banner";
+import { FormModal } from "@/components/feedback/form-modal";
 import { FeaturedIcon } from "@/components/foundations/featured-icon/featured-icon";
 import { ImportItemsModal, exportFileName } from "@/components/menus/import-items-modal";
 import { MenuItemModal } from "@/components/menus/menu-item-modal";
@@ -19,7 +20,25 @@ import { cx } from "@/utils/cx";
 
 const ALL = "__all__";
 
-const ItemCard = ({ item, onEdit }: { item: MenuItem; onEdit: () => void }) => {
+const ItemPrices = ({ prices, className }: { prices: MenuItem["prices"]; className?: string }) => (
+    <div className={cx("flex flex-wrap gap-1.5", className)}>
+        {Object.entries(prices).map(([label, amount]) => (
+            <span key={label} className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-xs ring-1 ring-secondary ring-inset">
+                {label !== "standard" && <span className="text-tertiary">{label}</span>}
+                <span className="font-semibold text-primary tabular-nums">{formatRupees(amount)}</span>
+            </span>
+        ))}
+    </div>
+);
+
+const DiscontinuedItemDetails = ({ item }: { item: MenuItem }) => (
+    <>
+        {item.description && <p className="text-sm wrap-break-word whitespace-pre-wrap text-tertiary">{item.description}</p>}
+        <ItemPrices prices={item.prices} />
+    </>
+);
+
+const ItemCard = ({ item, onEdit, onRemove }: { item: MenuItem; onEdit: () => void; onRemove: () => void }) => {
     const [imageFailed, setImageFailed] = useState(false);
     const showImage = item.image_url && !imageFailed;
 
@@ -38,16 +57,12 @@ const ItemCard = ({ item, onEdit }: { item: MenuItem; onEdit: () => void }) => {
                         <p className="truncate text-md font-semibold text-primary">{item.name}</p>
                         {item.description && <p className="line-clamp-2 text-sm text-tertiary">{item.description}</p>}
                     </div>
-                    <ButtonUtility size="xs" color="tertiary" icon={Edit01} tooltip="Edit item" onClick={onEdit} />
+                    <div className="flex shrink-0 gap-1">
+                        <ButtonUtility size="xs" color="tertiary" icon={Edit01} tooltip="Edit item" onClick={onEdit} />
+                        <ButtonUtility size="xs" color="tertiary" icon={Trash01} tooltip={`Remove ${item.name}`} onClick={onRemove} />
+                    </div>
                 </div>
-                <div className="mt-auto flex flex-wrap gap-1.5">
-                    {Object.entries(item.prices).map(([label, amount]) => (
-                        <span key={label} className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-xs ring-1 ring-secondary ring-inset">
-                            {label !== "standard" && <span className="text-tertiary">{label}</span>}
-                            <span className="font-semibold text-primary tabular-nums">{formatRupees(amount)}</span>
-                        </span>
-                    ))}
-                </div>
+                <ItemPrices prices={item.prices} className="mt-auto" />
             </div>
         </li>
     );
@@ -55,16 +70,20 @@ const ItemCard = ({ item, onEdit }: { item: MenuItem; onEdit: () => void }) => {
 
 export const MenuDetail = () => {
     const menuId = Number(useParams().menuId);
-    const menu = useAsync(() => api.getMenu(menuId), [menuId]);
+    const menu = useAsync(() => api.getMenu(menuId, true), [menuId]);
 
     const [query, setQuery] = useState("");
     const [category, setCategory] = useState(ALL);
     const [editing, setEditing] = useState<MenuItem | undefined>();
+    const [statusItem, setStatusItem] = useState<MenuItem>();
+    const [isChangingStatus, setIsChangingStatus] = useState(false);
+    const [statusError, setStatusError] = useState<string>();
     const [isItemModalOpen, setIsItemModalOpen] = useState(false);
     const [isImportOpen, setIsImportOpen] = useState(false);
     const [isTemplateOpen, setIsTemplateOpen] = useState(false);
 
-    const items = menu.data?.items ?? [];
+    const items = useMemo(() => menu.data?.items.filter((item) => !item.is_discontinued) ?? [], [menu.data]);
+    const discontinuedItems = menu.data?.items.filter((item) => item.is_discontinued) ?? [];
     const categories = useMemo(() => {
         const seen = new Map<string, string>();
         for (const i of items) if (!seen.has(i.category.toLowerCase())) seen.set(i.category.toLowerCase(), i.category);
@@ -88,6 +107,28 @@ export const MenuDetail = () => {
     const openEdit = (item: MenuItem) => {
         setEditing(item);
         setIsItemModalOpen(true);
+    };
+    const openStatusChange = (item: MenuItem) => {
+        setStatusError(undefined);
+        setStatusItem(item);
+    };
+    const changeItemStatus = async () => {
+        if (!statusItem || isChangingStatus) return;
+        const discontinue = !statusItem.is_discontinued;
+        setIsChangingStatus(true);
+        setStatusError(undefined);
+        try {
+            await api.updateMenuItem(statusItem.id, { is_discontinued: discontinue });
+            if (discontinue && category !== ALL && !items.some((item) => item.id !== statusItem.id && item.category.toLowerCase() === category.toLowerCase())) {
+                setCategory(ALL);
+            }
+            await menu.reload();
+            setStatusItem(undefined);
+        } catch (error) {
+            setStatusError((error as Error).message);
+        } finally {
+            setIsChangingStatus(false);
+        }
     };
 
     const notFound = (menu.error instanceof ApiError && menu.error.status === 404) || Number.isNaN(menuId);
@@ -171,7 +212,7 @@ export const MenuDetail = () => {
                             <EmptyState.FeaturedIcon icon={BookOpen01} color="gray" theme="modern" />
                         </EmptyState.Header>
                         <EmptyState.Content>
-                            <EmptyState.Title>This menu has no items yet</EmptyState.Title>
+                            <EmptyState.Title>This menu has no active items</EmptyState.Title>
                             <EmptyState.Description>
                                 Add items one at a time or fill in a CSV template and import it.
                             </EmptyState.Description>
@@ -240,7 +281,7 @@ export const MenuDetail = () => {
                                     </h2>
                                     <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
                                         {group.items.map((item) => (
-                                            <ItemCard key={item.id} item={item} onEdit={() => openEdit(item)} />
+                                            <ItemCard key={item.id} item={item} onEdit={() => openEdit(item)} onRemove={() => openStatusChange(item)} />
                                         ))}
                                     </ul>
                                 </section>
@@ -248,6 +289,43 @@ export const MenuDetail = () => {
                         </div>
                     )}
                 </>
+            )}
+
+            {discontinuedItems.length > 0 && (
+                <details className="mt-8 rounded-xl bg-primary p-4 ring-1 ring-secondary">
+                    <summary className="cursor-pointer text-sm font-semibold text-primary">Discontinued items</summary>
+                    <ul className="mt-2 divide-y divide-secondary">
+                        {discontinuedItems.map((item) => (
+                            <li key={item.id} className="flex items-start justify-between gap-3 py-3">
+                                <div className="flex min-w-0 flex-col gap-1.5">
+                                    <p className="text-sm font-semibold wrap-break-word text-primary">{item.name}</p>
+                                    <DiscontinuedItemDetails item={item} />
+                                </div>
+                                <Button size="sm" color="secondary" className="shrink-0" aria-label={`Restore ${item.name}`} onClick={() => openStatusChange(item)}>
+                                    Restore
+                                </Button>
+                            </li>
+                        ))}
+                    </ul>
+                </details>
+            )}
+
+            {m && statusItem?.menu_id === m.id && (
+                <FormModal
+                    isOpen
+                    onOpenChange={(open) => !open && !isChangingStatus && setStatusItem(undefined)}
+                    icon={statusItem.is_discontinued ? RefreshCw01 : Trash01}
+                    title={`${statusItem.is_discontinued ? "Restore" : "Remove"} ${statusItem.name}?`}
+                    description={statusItem.is_discontinued
+                        ? `This item will be available again at every location that uses ${m.name}.`
+                        : `This item will be removed from ${m.name} at every location that uses this menu.`}
+                    submitLabel={statusItem.is_discontinued ? "Restore item" : "Remove item"}
+                    isSubmitting={isChangingStatus}
+                    error={statusError}
+                    onSubmit={changeItemStatus}
+                >
+                    {statusItem.is_discontinued && <DiscontinuedItemDetails item={statusItem} />}
+                </FormModal>
             )}
 
             {m && (

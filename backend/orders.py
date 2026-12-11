@@ -382,27 +382,40 @@ class OrderConflict(ValueError):
     pass
 
 
-def reject_ordered_price_changes(session: Session, changed_portions: dict[int, set[str]]) -> None:
-    changed_portions = {item_id: portions for item_id, portions in changed_portions.items() if portions}
-    if not changed_portions:
+def _active_orders_query() -> Select[tuple[_OrderRow]]:
+    return (
+        select(_OrderRow)
+        .outerjoin(_OrderBillRow, _OrderBillRow.order_id == _OrderRow.id)
+        .outerjoin(_OrderPaymentRow, _OrderPaymentRow.order_id == _OrderRow.id)
+        .where(
+            or_(
+                _OrderRow.status == OrderStatus.IN_PROGRESS,
+                and_(
+                    _OrderRow.status == OrderStatus.CHECKED_OUT,
+                    _OrderBillRow.amount_due != "0.00",
+                    _OrderPaymentRow.order_id.is_(None),
+                ),
+            )
+        )
+    )
+
+
+def reject_active_menu_item_changes(session: Session, item_names: dict[int, str]) -> None:
+    if not item_names:
         return
 
     query = (
-        select(_OrderItemRow.menu_item_id, _OrderItemRow.portion)
-        .join(_OrderRow)
-        .where(
-            _OrderRow.status == OrderStatus.IN_PROGRESS,
-            _OrderItemRow.removed.is_(False),
-            _OrderItemRow.menu_item_id.in_(changed_portions),
-        )
-        .distinct()
+        _active_orders_query()
+        .join(_OrderItemRow, _OrderItemRow.order_id == _OrderRow.id)
+        .where(_OrderItemRow.menu_item_id.in_(item_names), _OrderItemRow.removed.is_(False))
+        .with_only_columns(_OrderItemRow.menu_item_id, maintain_column_froms=True)
+        .order_by(_OrderItemRow.menu_item_id)
+        .limit(1)
     )
-    for item_id, portion in session.execute(query):
-        if portion in changed_portions[item_id]:
-            raise OrderConflict(
-                f"Cannot change the price of portion '{portion}' for menu item {item_id} "
-                "while it is used by an in-progress order"
-            )
+    if (item_id := session.scalar(query)) is not None:
+        raise OrderConflict(
+            f"Cannot change “{item_names[item_id]}” while it is on an in-progress order or an unpaid bill."
+        )
 
 
 class OrderRepository:
@@ -448,22 +461,9 @@ class OrderRepository:
 
     @staticmethod
     def _current_table_orders(restaurant_id: int) -> Select[tuple[_OrderRow]]:
-        return (
-            select(_OrderRow)
-            .outerjoin(_OrderBillRow, _OrderBillRow.order_id == _OrderRow.id)
-            .outerjoin(_OrderPaymentRow, _OrderPaymentRow.order_id == _OrderRow.id)
-            .where(
-                _OrderRow.restaurant_id == restaurant_id,
-                _OrderRow.table_number.is_not(None),
-                or_(
-                    _OrderRow.status == OrderStatus.IN_PROGRESS,
-                    and_(
-                        _OrderRow.status == OrderStatus.CHECKED_OUT,
-                        _OrderBillRow.amount_due != "0.00",
-                        _OrderPaymentRow.order_id.is_(None),
-                    ),
-                ),
-            )
+        return _active_orders_query().where(
+            _OrderRow.restaurant_id == restaurant_id,
+            _OrderRow.table_number.is_not(None),
         )
 
     def _require_available_table(

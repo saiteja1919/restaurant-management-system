@@ -244,11 +244,10 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
             }
             setFailures(failed);
             setEditable((lines) => new Set([...lines, ...Object.keys(failed).map(Number)]));
-            const reason = e.status === 409 ? "An in-progress order uses a portion whose price changed." : e.message;
             setImportError(
                 Object.keys(failed).length
                     ? `Nothing was saved. Fix the ${Object.keys(failed).length === 1 ? "row" : "rows"} marked below and import again.`
-                    : `Nothing was saved. ${reason}`,
+                    : `Nothing was saved. ${e.message}`,
             );
             // Back to the table, so the rows can be fixed and sent again.
             setStage("preview");

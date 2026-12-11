@@ -12,7 +12,7 @@ from pydantic import (
     field_serializer,
     with_config,
 )
-from sqlalchemy import JSON, Engine, ForeignKey, select
+from sqlalchemy import JSON, Engine, ForeignKey, false, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 from typing_extensions import TypedDict
@@ -24,7 +24,7 @@ from orders import (
     _OrderItemRow,
     _OrderPaymentRow,
     _OrderRow,
-    reject_ordered_price_changes,
+    reject_active_menu_item_changes,
 )
 from restaurants import RestaurantMenuRepository
 
@@ -85,6 +85,7 @@ class MenuItemInput(_MenuItemFields):
 @with_config(ConfigDict(extra="forbid"))
 class MenuItemUpdate(TypedDict, total=False):
     menu_id: Annotated[int, Field(strict=True)] | None
+    is_discontinued: Annotated[bool, Field(strict=True)]
     name: _ItemText
     category: _ItemText
     image_url: str | None
@@ -97,6 +98,7 @@ class MenuItem(_MenuItemFields):
 
     id: int
     menu_id: int | None
+    is_discontinued: bool = False
     prices: dict[str, int]
 
     @field_serializer("prices", when_used="json")
@@ -168,11 +170,23 @@ class _MenuItemRow(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     menu_id: Mapped[int | None] = mapped_column(ForeignKey("menus.id"), index=True)
+    is_discontinued: Mapped[bool] = mapped_column(server_default=false())
     name: Mapped[str]
     category: Mapped[str]
     image_url: Mapped[str | None]
     description: Mapped[str | None]
     prices: Mapped[dict[str, int]] = mapped_column(JSON)
+
+
+def migrate_menu_items(engine: Engine) -> None:
+    if engine.dialect.name != "sqlite":
+        return
+
+    with Session(engine) as session, session.begin():
+        lock_sqlite_writer(session)
+        connection = session.connection()
+        if all(column["name"] != "is_discontinued" for column in inspect(connection).get_columns("menu_items")):
+            connection.exec_driver_sql("ALTER TABLE menu_items ADD COLUMN is_discontinued BOOLEAN NOT NULL DEFAULT 0")
 
 
 class MenuResourceNotFound(LookupError):
@@ -181,10 +195,6 @@ class MenuResourceNotFound(LookupError):
 
 class PendingMenuBill(ValueError):
     pass
-
-
-def _changed_portions(old_prices: dict[str, int], new_prices: dict[str, int]) -> set[str]:
-    return {portion for portion, price in old_prices.items() if new_prices.get(portion) != price}
 
 
 def _duplicate_key(name: str, category: str) -> tuple[str, str]:
@@ -294,7 +304,7 @@ class MenuRepository:
             session.flush()
             return MenuItem.model_validate(row)
 
-    def get_menu_with_items(self, menu_id: int) -> MenuWithItems:
+    def get_menu_with_items(self, menu_id: int, *, include_discontinued: bool = False) -> MenuWithItems:
         with Session(self._engine) as session:
             menu = self._require_menu(session, menu_id)
             query = (
@@ -302,12 +312,24 @@ class MenuRepository:
                 .where(_MenuItemRow.menu_id == menu_id)
                 .order_by(_MenuItemRow.id)
             )
+            if not include_discontinued:
+                query = query.where(_MenuItemRow.is_discontinued.is_(False))
             return MenuWithItems(
                 id=menu.id,
                 name=menu.name,
                 brand=menu.brand,
                 items=[MenuItem.model_validate(row) for row in session.scalars(query)],
             )
+
+    def get_order_item_names(self, order_id: int) -> dict[int, str]:
+        query = (
+            select(_MenuItemRow.id, _MenuItemRow.name)
+            .join(_OrderItemRow, _OrderItemRow.menu_item_id == _MenuItemRow.id)
+            .where(_OrderItemRow.order_id == order_id, _OrderItemRow.removed.is_(False))
+            .distinct()
+        )
+        with Session(self._engine) as session:
+            return dict(session.execute(query).all())
 
     @staticmethod
     def lock_order_prices(
@@ -316,7 +338,11 @@ class MenuRepository:
         query = (
             select(_MenuItemRow.id, _MenuItemRow.prices)
             .join(_RestaurantMenuRow, _RestaurantMenuRow.menu_id == _MenuItemRow.menu_id)
-            .where(_RestaurantMenuRow.restaurant_id == restaurant_id, _MenuItemRow.id.in_(item_ids))
+            .where(
+                _RestaurantMenuRow.restaurant_id == restaurant_id,
+                _MenuItemRow.id.in_(item_ids),
+                _MenuItemRow.is_discontinued.is_(False),
+            )
             .order_by(_MenuItemRow.id)
             .with_for_update(of=_MenuItemRow)
         )
@@ -348,23 +374,27 @@ class MenuRepository:
                     continue
                 if entry.id in seen:
                     errors.append((index, f"Item {entry.id} appears more than once"))
-                elif (row := existing.get(entry.id)) is None or row.menu_id != menu_id:
+                elif (row := existing.get(entry.id)) is None or row.menu_id != menu_id or row.is_discontinued:
                     errors.append((index, f"Item {entry.id} is not on this menu"))
                 seen.add(entry.id)
             if errors:
                 raise MenuItemBatchRejected(errors)
 
-            changed_portions = {
-                entry.id: _changed_portions(existing[entry.id].prices, entry.prices)
+            updates = {
+                entry.id: entry.model_dump(exclude={"id"})
                 for entry in entries
                 if entry.id is not None
             }
-            reject_ordered_price_changes(session, changed_portions)
+            changed_item_names = {
+                item_id: existing[item_id].name
+                for item_id, changes in updates.items()
+                if any(getattr(existing[item_id], field) != value for field, value in changes.items())
+            }
+            reject_active_menu_item_changes(session, changed_item_names)
 
-            for entry in entries:
-                if entry.id is not None:
-                    for field, value in entry.model_dump(exclude={"id"}).items():
-                        setattr(existing[entry.id], field, value)
+            for item_id, changes in updates.items():
+                for field, value in changes.items():
+                    setattr(existing[item_id], field, value)
             session.flush()
 
             # Compare new entries against the menu after applying the updates.
@@ -372,7 +402,8 @@ class MenuRepository:
                 _duplicate_key(name, category)
                 for name, category in session.execute(
                     select(_MenuItemRow.name, _MenuItemRow.category).where(
-                        _MenuItemRow.menu_id == menu_id
+                        _MenuItemRow.menu_id == menu_id,
+                        _MenuItemRow.is_discontinued.is_(False),
                     )
                 )
             }
@@ -412,10 +443,8 @@ class MenuRepository:
             menu_id = changes.get("menu_id")
             if menu_id is not None:
                 self._require_menu(session, menu_id)
-
-            if "prices" in changes:
-                changed_portions = _changed_portions(row.prices, changes["prices"])
-                reject_ordered_price_changes(session, {item_id: changed_portions})
+            if any(getattr(row, field) != value for field, value in changes.items()):
+                reject_active_menu_item_changes(session, {item_id: row.name})
 
             for field, value in changes.items():
                 setattr(row, field, value)

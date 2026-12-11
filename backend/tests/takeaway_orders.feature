@@ -139,7 +139,7 @@ Feature: Place and edit takeaway orders
       | an individual update |
       | a batch update       |
 
-  Scenario: Publish a price change when no order uses the portion
+  Scenario: Publish a price change when no active order uses the item
     When captains change the Lunch price of a Half paneer sandwich to ₹110.00
     Then Lunch immediately lists the Half paneer sandwich at ₹110.00
 
@@ -209,10 +209,12 @@ Feature: Place and edit takeaway orders
     And captains cannot change or abandon the checked-out order
 
   @takeaway_checkout
-  Scenario: Return the same bill when captains retry checkout after a menu price change
+  Scenario: Return the same bill when captains retry checkout after payment and a menu price change
     Given Central has an in-progress takeaway order for two Half paneer sandwiches
     When captains check out the order with total "199.00"
     Then the bill totals ₹199.00
+    When captains record a "cash" payment of ₹199.00
+    Then the payment response records "cash" for ₹199.00
     When captains change the Lunch price of a Half paneer sandwich to ₹110.00
     Then retrying checkout with total "199.00" returns the original bill
 

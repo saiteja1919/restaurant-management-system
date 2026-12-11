@@ -32,6 +32,7 @@ from menus import (
     PendingMenuBill,
     MenuResourceNotFound,
     MenuWithItems,
+    migrate_menu_items,
 )
 from orders import (
     BillAmounts,
@@ -80,6 +81,7 @@ async def lifespan(
     engine = create_database_engine(DATABASE_URL)
     try:
         Base.metadata.create_all(engine)
+        migrate_menu_items(engine)
         restaurants = RestaurantMenuRepository(engine)
         menus = MenuRepository(engine, restaurants)
         yield {
@@ -313,10 +315,12 @@ def save_menu_items(menu_id: int, batch: MenuItemBatch, repository: Menus) -> Me
 
 
 @app.get("/menus/{menu_id}")
-def get_menu_with_items(menu_id: int, repository: Menus, user: CurrentUser) -> MenuWithItems:
+def get_menu_with_items(
+    menu_id: int, repository: Menus, user: CurrentUser, include_discontinued: bool = False
+) -> MenuWithItems:
     if user.role != Role.ADMIN and not repository.is_served_at_any(menu_id, user.restaurant_ids):
         raise MenuResourceNotFound("Menu not found")
-    return repository.get_menu_with_items(menu_id)
+    return repository.get_menu_with_items(menu_id, include_discontinued=include_discontinued and user.role == Role.ADMIN)
 
 
 @admin.patch("/menu-items/{item_id}", dependencies=[Depends(reject_repeated_portion_labels)])
@@ -432,6 +436,11 @@ def get_order(order_id: int, repository: Orders) -> Order:
 @app.get("/orders/{order_id}/billing", dependencies=[Depends(require_order_access)])
 def get_table_order_billing(order_id: int, repository: Orders) -> TableOrderBilling:
     return repository.get_table_order_billing(order_id)
+
+
+@app.get("/orders/{order_id}/menu-item-names", dependencies=[Depends(require_order_access)])
+def get_order_item_names(order_id: int, repository: Menus) -> dict[int, str]:
+    return repository.get_order_item_names(order_id)
 
 
 @app.patch(
