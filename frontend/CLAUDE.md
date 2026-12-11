@@ -74,9 +74,8 @@ src/
 ├── components/
 │   ├── base/              # Core UI components (Button, Input, Select, etc.)
 │   ├── application/       # Complex application components
-│   ├── foundations/       # Design tokens and foundational elements
-│   ├── marketing/         # Marketing-specific components
-│   └── shared-assets/     # Reusable assets and illustrations
+│   ├── foundations/       # Foundational elements (featured icon, dot icon, logo)
+│   └── billing/, feedback/, layout/, menus/, restaurants/, users/  # App-specific components
 ├── hooks/                 # Custom React hooks
 ├── pages/                 # Route components
 ├── providers/             # React context providers
