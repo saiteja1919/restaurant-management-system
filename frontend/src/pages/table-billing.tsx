@@ -27,7 +27,7 @@ const lineTotal = (item: OrderLine) => fromPaise(toPaise(item.unit_price) * item
 const paymentLabels = { card: "Card", upi: "UPI", cash: "Cash" };
 
 const orderLabel = (order: Order) =>
-    order.table_number === null ? `Takeaway ? Pickup #${order.pickup_number}` : `Table ${order.table_number} ? Order #${order.id}`;
+    order.table_number === null ? `Takeaway · Pickup #${order.pickup_number}` : `Table ${order.table_number} · Order #${order.id}`;
 
 const Receipt = ({ order, bill, itemName, backHref, backLabel }: {
     order: Order;
@@ -381,7 +381,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
             </Button>
             <PageHeader
                 title={isTakeaway ? "Takeaway order" : r && !isKnownOrderContext && !active.isLoading ? "Table not found" : `Table ${table}`}
-                description={r && (order ? `${r.name} ? ${isTakeaway ? `Pickup #${order.pickup_number}` : `Order #${order.id}`}` : `${r.name} ? ${r.location}`)}
+                description={r && (order ? `${r.name} · ${isTakeaway ? `Pickup #${order.pickup_number}` : `Order #${order.id}`}` : `${r.name} · ${r.location}`)}
                 actions={isNewTakeaway && r && (
                     <TakeawayOrderLookup restaurantId={restaurantId} isDisabled={isSending} isFinding={isFinding} setIsFinding={setIsFinding} />
                 )}

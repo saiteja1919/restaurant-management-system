@@ -49,7 +49,7 @@ Feature: Start and manage takeaway orders
     Then I see the saved order and its items
     And I see its pickup number and current status
 
-  Scenario: Show when an pickup number does not exist at this location
+  Scenario: Show when a pickup number does not exist at this location
     When I look up takeaway order 999 at Central
     Then I see that no takeaway order was found
     And I can enter another pickup number
