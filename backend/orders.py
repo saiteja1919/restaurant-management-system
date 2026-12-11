@@ -382,7 +382,7 @@ class OrderConflict(ValueError):
     pass
 
 
-def _active_orders_query() -> Select[tuple[_OrderRow]]:
+def active_orders_query() -> Select[tuple[_OrderRow]]:
     return (
         select(_OrderRow)
         .outerjoin(_OrderBillRow, _OrderBillRow.order_id == _OrderRow.id)
@@ -405,7 +405,7 @@ def reject_active_menu_item_changes(session: Session, item_names: dict[int, str]
         return
 
     query = (
-        _active_orders_query()
+        active_orders_query()
         .join(_OrderItemRow, _OrderItemRow.order_id == _OrderRow.id)
         .where(_OrderItemRow.menu_item_id.in_(item_names), _OrderItemRow.removed.is_(False))
         .with_only_columns(_OrderItemRow.menu_item_id, maintain_column_froms=True)
@@ -461,7 +461,7 @@ class OrderRepository:
 
     @staticmethod
     def _current_table_orders(restaurant_id: int) -> Select[tuple[_OrderRow]]:
-        return _active_orders_query().where(
+        return active_orders_query().where(
             _OrderRow.restaurant_id == restaurant_id,
             _OrderRow.table_number.is_not(None),
         )
@@ -613,6 +613,7 @@ class OrderRepository:
     def add_item(self, order_id: int, item: OrderItemAddition) -> OrderItem:
         with Session(self._engine) as session, session.begin():
             order = self._lock_in_progress_order(session, order_id)
+            self._lock_restaurant(session, order.restaurant_id)
             prices = self._menus.lock_order_prices(session, order.restaurant_id, {item.menu_item_id})
             row = self._make_order_item(item, prices)
             row.order_id = order.id

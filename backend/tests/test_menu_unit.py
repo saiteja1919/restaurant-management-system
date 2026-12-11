@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 import menus
 from database import Base, SQLITE_INTEGER_MAX, create_database_engine
-from orders import _OrderBillRow, _OrderItemRow, _OrderRow, OrderStatus
+from orders import OrderConflict, OrderStatus, _OrderBillRow, _OrderItemRow, _OrderRow
 from restaurants import RestaurantMenuRepository
 
 
@@ -198,7 +198,7 @@ def test_unassign_rejects_a_menu_used_by_an_unpaid_bill_and_keeps_assignment():
                 ]
             )
 
-        with pytest.raises(menus.PendingMenuBill, match="unpaid bill"):
+        with pytest.raises(OrderConflict, match="unpaid bill"):
             repository.unassign_menu_from_restaurant(restaurant.id, menu.id)
 
         assert repository.list_menus_by_restaurant(restaurant.id) == [menu]

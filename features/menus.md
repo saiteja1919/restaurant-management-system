@@ -7,6 +7,7 @@ Menu setup, restaurant assignments, and item management are implemented with SQL
 ## Requirements
 
 - A menu can be created and later assigned to one or more restaurants. Each restaurant can use multiple menus.
+- A menu stays assigned while an in-progress order or unpaid bill at that restaurant contains an item from it. Removed order lines, abandoned orders, and settled bills allow unassignment.
 - A menu has a name and can have a brand. Updates to a shared menu apply to all locations that use it.
 - Each item has a name, a category such as Sandwiches, and a price for each portion. An item can also have an image and description.
 - An item belongs to at most one menu at a time. Unassigning an item keeps it available for reuse under the same ID.
@@ -27,6 +28,7 @@ Menu setup, restaurant assignments, and item management are implemented with SQL
 
 - `create_menu(name, brand=None) -> Menu`
 - `assign_menu_to_restaurant(restaurant_id, menu_id) -> None`
+- `unassign_menu_from_restaurant(restaurant_id, menu_id) -> None`
 - `list_menus_by_restaurant(restaurant_id) -> list[Menu]`
 - `add_menu_item(menu_id, item) -> MenuItem`
 - `get_menu_with_items(menu_id) -> MenuWithItems`
@@ -40,7 +42,7 @@ Menu setup, restaurant assignments, and item management are implemented with SQL
 | `GET /menus` | List every menu. Admin only. |
 | `POST /menus` | Create a menu with a name and optional brand. Leading and trailing whitespace is removed from both fields before saving. Returns `201` with the menu. |
 | `POST /restaurants/{restaurant_id}/menus/{menu_id}` | Assign an existing menu to a restaurant. Returns `204` for the first assignment and retries. An unknown restaurant or menu returns `404`. |
-| `DELETE /restaurants/{restaurant_id}/menus/{menu_id}` | Unassign a menu. Returns `204` when no unpaid checked-out bill at that restaurant contains an item from the menu. Returns `409` while such a bill is pending, and `404` for an unknown restaurant or menu. |
+| `DELETE /restaurants/{restaurant_id}/menus/{menu_id}` | Unassign a menu. Returns `409` and keeps the assignment if an in-progress order or an unpaid bill with a balance at that restaurant contains a non-removed item from the menu. Returns `204` after removing the assignment or when it is already absent. An unknown restaurant or menu returns `404`. |
 | `GET /restaurants/{restaurant_id}/menus` | List menus assigned to the restaurant. An existing restaurant with zero assignments returns an empty list. An unknown restaurant returns `404`. |
 | `POST /menus/{menu_id}/items` | Add an item with a name, category, and portion prices, plus an optional image URL and description. Returns `201` with the item. |
 | `GET /menus/{menu_id}` | Return the menu with its active assigned items and their portion prices. Admins can pass `include_discontinued=true` to include discontinued items. |

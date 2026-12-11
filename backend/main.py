@@ -29,7 +29,6 @@ from menus import (
     MenuItemInput,
     MenuItemUpdate,
     MenuRepository,
-    PendingMenuBill,
     MenuResourceNotFound,
     MenuWithItems,
     migrate_menu_items,
@@ -228,11 +227,6 @@ async def menu_resource_not_found(_: Request, error: MenuResourceNotFound) -> JS
     return JSONResponse(
         status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(error)}
     )
-
-
-@app.exception_handler(PendingMenuBill)
-async def pending_menu_bill(_: Request, error: PendingMenuBill) -> JSONResponse:
-    return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={"detail": str(error)})
 
 
 @admin.post("/menus", status_code=status.HTTP_201_CREATED)

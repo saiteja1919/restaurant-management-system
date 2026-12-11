@@ -22,6 +22,8 @@ The next frontend task is to **connect takeaway order entry to the existing API*
 
 Active orders and unpaid bills block changes to the menu items they reference. [Menu item changes](features/orders.md#menu-item-changes)
 
+Restaurants keep a menu assigned while an active order or unpaid bill at that location uses one of its items. [Menu assignments](features/menus.md#requirements)
+
 ## Pending migration from `feature/login-roles-billing`
 
 These capabilities are implemented on the source branch and await integration with the current orders API and frontend.

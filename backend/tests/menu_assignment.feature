@@ -34,22 +34,59 @@ Feature: Menu creation and assignment
     When I unassign the "Lunch" menu from "Central"
     Then "Central" has no assigned menus
 
-  Scenario: Unassign a menu after its bill is paid
+  Scenario Outline: Unassign a menu after its order no longer needs it
     Given the "Central" restaurant exists
     And the "Lunch" menu exists
     And the "Lunch" menu is assigned to "Central"
-    And Central has a paid checked-out bill for a Lunch item
+    When I add a portion-priced item to "Lunch"
+    And the item is on a <state> takeaway order at "Central"
     When I unassign the "Lunch" menu from "Central"
-    Then "Central" has no assigned menus
+    Then the menu unassignment succeeds
+    And "Central" has no assigned menus
 
-  Scenario: Keep a menu assigned while one of its bills is unpaid
+    Examples:
+      | state        |
+      | paid         |
+      | abandoned    |
+      | zero-balance |
+      | removed-line |
+
+  Scenario Outline: Keep a menu assigned while an active order uses it
     Given the "Central" restaurant exists
     And the "Lunch" menu exists
     And the "Lunch" menu is assigned to "Central"
-    And Central has an unpaid checked-out bill for a Lunch item
+    When I add a portion-priced item to "Lunch"
+    And the item is on a <state> <type> order at "Central"
     When I unassign the "Lunch" menu from "Central"
-    Then the menu unassignment is rejected because a bill is pending
+    Then the menu unassignment is rejected because an order is active
     And "Central" has the menus "Lunch"
+
+    Examples:
+      | state       | type     |
+      | in-progress | takeaway |
+      | in-progress | dine-in  |
+      | unpaid      | takeaway |
+      | unpaid      | dine-in  |
+
+  Scenario Outline: Unassign a menu when the active order uses another assignment
+    Given the "Central" restaurant exists
+    And the "Airport" restaurant exists
+    And the "Lunch" menu exists
+    And the "Weekend" menu exists
+    And the "Lunch" menu is assigned to "Central"
+    And the "Lunch" menu is assigned to "Airport"
+    And the "Weekend" menu is assigned to "Central"
+    When I add a portion-priced item to "<menu>"
+    And the item is on a in-progress takeaway order at "<restaurant>"
+    When I unassign the "Lunch" menu from "Central"
+    Then the menu unassignment succeeds
+    And "Central" has the menus "Weekend"
+    And "Airport" has the menus "Lunch"
+
+    Examples:
+      | menu    | restaurant |
+      | Weekend | Central    |
+      | Lunch   | Airport    |
 
   Scenario: Return an empty menu list for a restaurant with no assigned menus
     Given the "Central" restaurant exists

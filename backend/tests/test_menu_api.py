@@ -70,40 +70,6 @@ def existing_menu_assignment(client, menu_ids, restaurant_ids, menu, restaurant)
     assert response.status_code == 204
 
 
-@given("Central has an unpaid checked-out bill for a Lunch item")
-def unpaid_menu_bill(client, menu_ids, restaurant_ids):
-    create_checked_out_menu_order(client, menu_ids, restaurant_ids)
-
-
-@given("Central has a paid checked-out bill for a Lunch item")
-def paid_menu_bill(client, menu_ids, restaurant_ids):
-    order_id = create_checked_out_menu_order(client, menu_ids, restaurant_ids)
-    payment = client.post(
-        f"/orders/{order_id}/payment", json={"method": "cash", "amount": "25.00"}
-    )
-    assert payment.status_code == 200
-
-
-def create_checked_out_menu_order(client, menu_ids, restaurant_ids):
-    item = client.post(
-        f"/menus/{menu_ids['Lunch']}/items",
-        json={"name": "Soup", "category": "Starters", "prices": {"standard": "25.00"}},
-    )
-    assert item.status_code == 201
-    order = client.post(
-        f"/restaurants/{restaurant_ids['Central']}/orders",
-        json={
-            "items": [{"menu_item_id": item.json()["id"], "portion": "standard", "quantity": 1}],
-            "customer_name": "Anjali Rao",
-        },
-    )
-    assert order.status_code == 201
-    order_id = order.json()["id"]
-    bill = client.post(f"/orders/{order_id}/checkout", json={"order_total": "25.00"})
-    assert bill.status_code == 200
-    return order_id
-
-
 @when(
     parsers.parse('I unassign the "{menu}" menu from "{restaurant}"'),
     target_fixture="menu_unassignment",
@@ -114,9 +80,14 @@ def unassign_menu(client, menu_ids, restaurant_ids, menu, restaurant):
     )
 
 
-@then("the menu unassignment is rejected because a bill is pending")
-def reject_unassignment_with_pending_bill(menu_unassignment):
-    assert menu_unassignment.status_code == 409
+@then("the menu unassignment succeeds")
+def verify_unassignment_succeeds(menu_unassignment):
+    assert menu_unassignment.status_code == 204, menu_unassignment.text
+
+
+@then("the menu unassignment is rejected because an order is active")
+def verify_active_order_blocks_unassignment(menu_unassignment):
+    assert menu_unassignment.status_code == 409, menu_unassignment.text
 
 
 @when(parsers.parse('I assign the "{menu}" menu to "{restaurant}"'))

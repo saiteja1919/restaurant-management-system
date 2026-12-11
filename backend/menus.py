@@ -19,11 +19,10 @@ from typing_extensions import TypedDict
 
 from database import Base, SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN, lock_sqlite_writer
 from orders import (
-    OrderStatus,
-    _OrderBillRow,
+    OrderConflict,
     _OrderItemRow,
-    _OrderPaymentRow,
     _OrderRow,
+    active_orders_query,
     reject_active_menu_item_changes,
 )
 from restaurants import RestaurantMenuRepository
@@ -193,10 +192,6 @@ class MenuResourceNotFound(LookupError):
     pass
 
 
-class PendingMenuBill(ValueError):
-    pass
-
-
 def _duplicate_key(name: str, category: str) -> tuple[str, str]:
     return " ".join(name.split()).casefold(), " ".join(category.split()).casefold()
 
@@ -256,32 +251,30 @@ class MenuRepository:
                     raise
 
     def unassign_menu_from_restaurant(self, restaurant_id: int, menu_id: int) -> None:
-        self._require_restaurant(restaurant_id)
         with Session(self._engine) as session, session.begin():
             lock_sqlite_writer(session)
+            # Order creation and item additions hold the same lock while checking menu availability.
+            if self._restaurants.lock_restaurant(session, restaurant_id) is None:
+                raise MenuResourceNotFound("Restaurant not found")
             self._require_menu(session, menu_id)
             assignment = session.get(_RestaurantMenuRow, (restaurant_id, menu_id))
             if assignment is None:
                 return
 
-            pending_bill = (
-                select(_OrderRow.id)
-                .join(_OrderBillRow)
+            active_order = (
+                active_orders_query()
                 .join(_OrderItemRow, _OrderItemRow.order_id == _OrderRow.id)
                 .join(_MenuItemRow, _MenuItemRow.id == _OrderItemRow.menu_item_id)
-                .outerjoin(_OrderPaymentRow, _OrderPaymentRow.order_id == _OrderRow.id)
                 .where(
                     _OrderRow.restaurant_id == restaurant_id,
-                    _OrderRow.status == OrderStatus.CHECKED_OUT,
-                    _OrderBillRow.amount_due != "0.00",
-                    _OrderPaymentRow.order_id.is_(None),
                     _MenuItemRow.menu_id == menu_id,
                     _OrderItemRow.removed.is_(False),
                 )
+                .with_only_columns(_OrderRow.id)
                 .limit(1)
             )
-            if session.scalars(pending_bill).first() is not None:
-                raise PendingMenuBill("Menu has an unpaid bill")
+            if session.scalar(active_order) is not None:
+                raise OrderConflict("This menu is in use by an in-progress order or an unpaid bill at this restaurant.")
 
             session.delete(assignment)
 
