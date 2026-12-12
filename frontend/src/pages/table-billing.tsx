@@ -246,7 +246,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
     const savedOrderId = isTakeaway ? null : searchParams.get("order");
     const backHref = `/restaurants/${restaurantId}/${isTakeaway ? "takeaway" : "tables"}`;
     const ordersHref: unknown = location.state?.ordersHref;
-    const fromOrders = typeof ordersHref === "string" && ordersHref.startsWith("/orders?");
+    const fromOrders = typeof ordersHref === "string" && (ordersHref === "/orders" || ordersHref.startsWith("/orders?"));
     const returnHref = fromOrders ? ordersHref : isNewTakeaway ? `/restaurants/${restaurantId}/tables` : backHref;
     const backLabel = fromOrders ? "Back to orders" : isTakeaway && !isNewTakeaway ? "Takeaway orders" : "All tables";
 

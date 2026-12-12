@@ -619,7 +619,12 @@ class OrderRepository:
         return self._load_order(query)
 
     def list_orders(
-        self, restaurant_id: int, order_type: OrderType | None, order_status: OrderStatusFilter | None, page: int, limit: int
+        self,
+        restaurant_ids: list[int] | None,
+        order_type: OrderType | None,
+        order_status: OrderStatusFilter | None,
+        page: int,
+        limit: int,
     ) -> OrderPage:
         settled = or_(
             _OrderPaymentRow.order_id.is_not(None),
@@ -639,11 +644,15 @@ class OrderRepository:
             )
             .outerjoin(_OrderBillRow, _OrderBillRow.order_id == _OrderRow.id)
             .outerjoin(_OrderPaymentRow, _OrderPaymentRow.order_id == _OrderRow.id)
-            .where(_OrderRow.restaurant_id == restaurant_id)
-            .order_by(_OrderRow.invoice_number.desc())
             .offset((page - 1) * limit)
             .limit(limit + 1)
         )
+        if restaurant_ids is not None:
+            query = query.where(_OrderRow.restaurant_id.in_(restaurant_ids))
+        if restaurant_ids is not None and len(restaurant_ids) == 1:
+            query = query.order_by(_OrderRow.invoice_number.desc())
+        else:
+            query = query.order_by(_OrderRow.created_at.desc(), _OrderRow.id.desc())
         if order_type:
             query = query.where(_OrderRow.type == order_type)
         if order_status in ("awaiting_payment", "settled"):

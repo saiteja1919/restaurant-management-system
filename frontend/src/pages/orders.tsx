@@ -36,8 +36,9 @@ const OrderStatusBadge = ({ order }: { order: OrderListEntry }) => {
     return <Badge color="warning" size="sm">Awaiting payment</Badge>;
 };
 
-const OrdersList = ({ restaurantId, orderType, orderStatus, page, ordersHref, changePage }: {
-    restaurantId: number;
+const OrdersList = ({ restaurantId, locationLabels, orderType, orderStatus, page, ordersHref, changePage }: {
+    restaurantId: number | undefined;
+    locationLabels: ReadonlyMap<number, string>;
     orderType: OrderType | undefined;
     orderStatus: OrderStatusFilter | undefined;
     page: number;
@@ -56,7 +57,7 @@ const OrdersList = ({ restaurantId, orderType, orderStatus, page, ordersHref, ch
         <div className="flex flex-col gap-4">
             {data.orders.length === 0 ? (
                 <p className="rounded-xl bg-primary p-8 text-center text-sm text-tertiary ring-1 ring-secondary">
-                    {page > 1 ? "No more orders." : orderType || orderStatus ? "No orders match these filters." : "No orders at this location yet."}
+                    {page > 1 ? "No more orders." : orderType || orderStatus ? "No orders match these filters." : "No orders yet."}
                 </p>
             ) : (
                 <ul className="divide-y divide-secondary rounded-xl bg-primary shadow-xs ring-1 ring-secondary">
@@ -69,6 +70,11 @@ const OrdersList = ({ restaurantId, orderType, orderStatus, page, ordersHref, ch
                             >
                                 <div className="min-w-0 flex-1">
                                     <p className="font-semibold text-primary">Invoice #{order.invoice_number}</p>
+                                    {restaurantId === undefined && (
+                                        <p className="break-words text-sm text-secondary">
+                                            {locationLabels.get(order.restaurant_id) ?? `Location #${order.restaurant_id}`}
+                                        </p>
+                                    )}
                                     <p className="text-sm text-tertiary">
                                         {order.type === "dine_in" ? `Dine-in · Table ${order.table_number}` : "Takeaway"}
                                     </p>
@@ -100,39 +106,46 @@ const OrdersList = ({ restaurantId, orderType, orderStatus, page, ordersHref, ch
 export const Orders = () => {
     const [params, setParams] = useSearchParams();
     const restaurants = useAsync(api.listRestaurants);
-    const selectedId = params.get("restaurant");
-    const restaurant = restaurants.data?.find((r) => String(r.id) === selectedId) ?? restaurants.data?.[0];
+    const locations = restaurants.data ?? [];
+    const locationLabels = new Map(locations.map((r) => [r.id, `${r.name} · ${r.location}`]));
+    const restaurant = locations.find((r) => String(r.id) === params.get("restaurant"));
+    const selectedLocation = restaurant ? String(restaurant.id) : "";
     const orderType = filters.find((filter) => filter.value === params.get("type"))?.value;
     const orderStatus = parseOrderStatus(params.get("status"));
     const requestedPage = Number(params.get("page"));
     const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
 
     const listParams = (restaurantId: string, type: OrderType | undefined, status: OrderStatusFilter | undefined, page = 1) => {
-        const next = new URLSearchParams({ restaurant: restaurantId });
+        const next = new URLSearchParams();
+        if (restaurantId) next.set("restaurant", restaurantId);
         if (type) next.set("type", type);
         if (status) next.set("status", status);
         if (page > 1) next.set("page", String(page));
         return next;
     };
+    const currentQuery = listParams(selectedLocation, orderType, orderStatus, page).toString();
 
     return (
         <>
             <PageHeader title="Orders" />
             {restaurants.error && <ErrorBanner error={restaurants.error} onRetry={restaurants.reload} />}
-            {!restaurants.error && !restaurant && (
+            {!restaurants.error && !locations.length && (
                 <p role="status" className="text-sm text-tertiary">
                     {restaurants.isLoading ? "Loading locations…" : "No restaurant locations available."}
                 </p>
             )}
-            {restaurant && !restaurants.error && (
+            {!!locations.length && !restaurants.error && (
                 <>
                     <div className="mb-6 flex flex-wrap items-end gap-4">
                         <NativeSelect
                             label="Restaurant location"
                             className="max-w-xs"
                             size="sm"
-                            value={String(restaurant.id)}
-                            options={(restaurants.data ?? []).map((r) => ({ label: `${r.name} · ${r.location}`, value: String(r.id) }))}
+                            value={selectedLocation}
+                            options={[
+                                { label: "All locations", value: "" },
+                                ...Array.from(locationLabels, ([id, label]) => ({ label, value: String(id) })),
+                            ]}
                             onChange={(event) => setParams(listParams(event.currentTarget.value, orderType, orderStatus))}
                         />
                         <NativeSelect
@@ -141,7 +154,7 @@ export const Orders = () => {
                             size="sm"
                             value={orderStatus ?? ""}
                             options={[...statusOptions]}
-                            onChange={(event) => setParams(listParams(String(restaurant.id), orderType, parseOrderStatus(event.currentTarget.value)))}
+                            onChange={(event) => setParams(listParams(selectedLocation, orderType, parseOrderStatus(event.currentTarget.value)))}
                         />
                         <div className="flex flex-wrap gap-2" role="group" aria-label="Order type">
                             {filters.map(({ label, value }) => (
@@ -150,7 +163,7 @@ export const Orders = () => {
                                     size="sm"
                                     color={value === orderType ? "primary" : "secondary"}
                                     aria-pressed={value === orderType}
-                                    onClick={() => setParams(listParams(String(restaurant.id), value, orderStatus))}
+                                    onClick={() => setParams(listParams(selectedLocation, value, orderStatus))}
                                 >
                                     {label}
                                 </Button>
@@ -158,13 +171,14 @@ export const Orders = () => {
                         </div>
                     </div>
                     <OrdersList
-                        key={`${restaurant.id}/${orderType}/${orderStatus}/${page}`}
-                        restaurantId={restaurant.id}
+                        key={`${selectedLocation}/${orderType}/${orderStatus}/${page}`}
+                        restaurantId={restaurant?.id}
+                        locationLabels={locationLabels}
                         orderType={orderType}
                         orderStatus={orderStatus}
                         page={page}
-                        ordersHref={`/orders?${listParams(String(restaurant.id), orderType, orderStatus, page)}`}
-                        changePage={(nextPage) => setParams(listParams(String(restaurant.id), orderType, orderStatus, nextPage))}
+                        ordersHref={currentQuery ? `/orders?${currentQuery}` : "/orders"}
+                        changePage={(nextPage) => setParams(listParams(selectedLocation, orderType, orderStatus, nextPage))}
                     />
                 </>
             )}

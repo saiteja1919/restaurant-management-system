@@ -411,7 +411,20 @@ def list_restaurant_orders(
 ) -> OrderPage:
     if restaurants.get_restaurant(restaurant_id) is None:
         raise OrderResourceNotFound("Restaurant not found")
-    return repository.list_orders(restaurant_id, order_type, order_status, page, limit)
+    return repository.list_orders([restaurant_id], order_type, order_status, page, limit)
+
+
+@app.get("/orders")
+def list_accessible_orders(
+    user: CurrentUser,
+    repository: Orders,
+    order_type: OrderType | None = None,
+    order_status: OrderStatusFilter | None = None,
+    page: Annotated[int, Query(ge=1, le=SQLITE_INTEGER_MAX // 100)] = 1,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> OrderPage:
+    restaurant_ids = None if user.role == Role.ADMIN else user.restaurant_ids
+    return repository.list_orders(restaurant_ids, order_type, order_status, page, limit)
 
 
 @app.get("/restaurants/{restaurant_id}/orders/{invoice_number}", dependencies=[RestaurantAccess])

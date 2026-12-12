@@ -293,11 +293,12 @@ export const api = {
         request<TakeawayOrder>(`/restaurants/${restaurantId}/orders`, { method: "POST", body: JSON.stringify(input) }),
     getOrderByInvoice: (restaurantId: number, invoiceNumber: number) =>
         request<Order>(`/restaurants/${restaurantId}/orders/${invoiceNumber}`),
-    listOrders: (restaurantId: number, orderType: OrderType | undefined, orderStatus: OrderStatusFilter | undefined, page: number) => {
+    listOrders: (restaurantId: number | undefined, orderType: OrderType | undefined, orderStatus: OrderStatusFilter | undefined, page: number) => {
         const params = new URLSearchParams({ page: String(page) });
         if (orderType) params.set("order_type", orderType);
         if (orderStatus) params.set("order_status", orderStatus);
-        return request<OrderPage>(`/restaurants/${restaurantId}/orders?${params}`);
+        const path = restaurantId === undefined ? "/orders" : `/restaurants/${restaurantId}/orders`;
+        return request<OrderPage>(`${path}?${params}`);
     },
     getOrderBilling: (orderId: number) => request<OrderBilling>(`/orders/${orderId}/billing`),
     getOrderItemNames: (orderId: number) => request<Record<number, string>>(`/orders/${orderId}/menu-item-names`),
