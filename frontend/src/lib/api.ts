@@ -243,10 +243,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 async function addOrderItems(orderId: number, items: OrderLineInput[], onSaved: (count: number) => void) {
-    for (const item of items) {
-        await request<OrderLine>(`/orders/${orderId}/items`, { method: "POST", body: JSON.stringify(item) });
-        onSaved(1);
-    }
+    await request<OrderLine[]>(`/orders/${orderId}/items/batch`, { method: "POST", body: JSON.stringify({ items }) });
+    onSaved(items.length);
 }
 
 export const api = {

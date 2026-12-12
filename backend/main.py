@@ -50,6 +50,7 @@ from orders import (
     OrderInput,
     OrderItem,
     OrderItemAddition,
+    OrderItemBatchAddition,
     OrderItemQuantityUpdate,
     OrderItemRemoval,
     OrderPage,
@@ -495,6 +496,15 @@ def transfer_order(order_id: int, transfer: OrderTableTransfer, repository: Orde
 )
 def add_order_item(order_id: int, item: OrderItemAddition, repository: Orders) -> OrderItem:
     return repository.add_item(order_id, item)
+
+
+@app.post(
+    "/orders/{order_id}/items/batch",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_order_access)],
+)
+def add_order_items(order_id: int, batch: OrderItemBatchAddition, repository: Orders) -> list[OrderItem]:
+    return repository.add_items(order_id, batch.items)
 
 
 @app.patch("/orders/{order_id}/items/{line_id}", dependencies=[Depends(require_order_access)])

@@ -82,6 +82,12 @@ class OrderItemAddition(OrderItemInput):
     comment: _OptionalText = None
 
 
+class OrderItemBatchAddition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: Annotated[list[OrderItemAddition], Field(min_length=1)]
+
+
 class OrderItemRemoval(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -755,16 +761,22 @@ class OrderRepository:
             order.table_number = table_number
 
     def add_item(self, order_id: int, item: OrderItemAddition) -> OrderItem:
+        return self.add_items(order_id, [item])[0]
+
+    def add_items(self, order_id: int, items: list[OrderItemAddition]) -> list[OrderItem]:
         with Session(self._engine) as session, session.begin():
             order = self._lock_in_progress_order(session, order_id)
             self._lock_restaurant(session, order.restaurant_id)
-            prices = self._menus.lock_order_prices(session, order.restaurant_id, {item.menu_item_id})
-            row = self._make_order_item(item, prices)
-            row.order_id = order.id
-            row.comment = item.comment
-            session.add(row)
+            prices = self._menus.lock_order_prices(session, order.restaurant_id, {item.menu_item_id for item in items})
+            rows = []
+            for item in items:
+                row = self._make_order_item(item, prices)
+                row.order_id = order.id
+                row.comment = item.comment
+                rows.append(row)
+            session.add_all(rows)
             session.flush()
-            return OrderItem.model_validate(row)
+            return [OrderItem.model_validate(row) for row in rows]
 
     @staticmethod
     def _get_item(session: Session, order_id: int, line_id: int) -> _OrderItemRow:

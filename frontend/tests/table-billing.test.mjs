@@ -50,11 +50,20 @@ test("starts a new table order with the entire draft in one request", async (con
     assert.deepEqual(savedCounts, [draft.length]);
 });
 
-test("keeps the rejected line and remaining draft after a partial save", async (context) => {
-    const requests = stubRequests(context, [
-        [201, { id: 15 }],
-        [409, { detail: "Order is no longer in progress" }],
+test("adds the entire draft to an open order in one request", async (context) => {
+    const requests = stubRequests(context, [[201, draft.map((line, index) => ({ ...line, id: 15 + index }))]]);
+    const savedCounts = [];
+
+    await api.submitTableDraft(7, 3, 42, draft, (count) => savedCounts.push(count));
+
+    assert.deepEqual(requests, [
+        { url: "/api/orders/42/items/batch", method: "POST", body: { items: draft } },
     ]);
+    assert.deepEqual(savedCounts, [draft.length]);
+});
+
+test("keeps the entire draft when a batch is rejected", async (context) => {
+    const requests = stubRequests(context, [[409, { detail: "Order is no longer in progress" }]]);
     const savedCounts = [];
 
     await assert.rejects(
@@ -63,10 +72,9 @@ test("keeps the rejected line and remaining draft after a partial save", async (
     );
 
     assert.deepEqual(requests, [
-        { url: "/api/orders/42/items", method: "POST", body: draft[0] },
-        { url: "/api/orders/42/items", method: "POST", body: draft[1] },
+        { url: "/api/orders/42/items/batch", method: "POST", body: { items: draft } },
     ]);
-    assert.deepEqual(savedCounts, [1]);
+    assert.deepEqual(savedCounts, []);
 });
 
 test("reads occupied tables and a checked-out table order without editing it", async (context) => {
