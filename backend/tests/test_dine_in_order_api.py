@@ -334,7 +334,9 @@ def record_discounted_payment(captain, order):
 @then(parsers.parse("billing details show the {status} order with 149.00 due"))
 def verify_unsettled_billing(captain, order, status):
     status = status.replace("-", "_")
-    assert billing_details(captain, order) == {
+    details = billing_details(captain, order)
+    assert (details.pop("checked_out_at") is not None) == (status == "checked_out")
+    assert details == {
         "order_id": order["id"],
         "status": status,
         "total": "199.00",

@@ -120,7 +120,12 @@ export interface TakeawayOrder extends Order {
     table_number: null;
 }
 
-export type OrderListEntry = Pick<Order, "id" | "restaurant_id" | "type" | "status" | "invoice_number" | "table_number" | "customer_name"> & {
+export interface CheckoutAttribution {
+    checked_out_at: string | null;
+    checked_out_by?: string;
+}
+
+export type OrderListEntry = Pick<Order, "id" | "restaurant_id" | "type" | "status" | "invoice_number" | "table_number" | "customer_name"> & CheckoutAttribution & {
     created_at: string;
     settled: boolean;
 };
@@ -161,7 +166,7 @@ interface FinalizedBill {
     settled: boolean;
 }
 
-export interface OrderBilling extends FinalizedBill {
+export interface OrderBilling extends FinalizedBill, CheckoutAttribution {
     status: OrderStatus;
     payment: Payment | null;
 }

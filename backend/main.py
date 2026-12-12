@@ -63,6 +63,7 @@ from orders import (
     OrderType,
     PromoCodeInput,
     TableOrderSummary,
+    migrate_checkout_attribution,
     migrate_order_invoice_numbers,
 )
 from restaurants import Restaurant, RestaurantInput, RestaurantMenuRepository
@@ -86,15 +87,17 @@ async def lifespan(
     try:
         migrate_order_invoice_numbers(engine)
         Base.metadata.create_all(engine)
+        migrate_checkout_attribution(engine)
         migrate_menu_items(engine)
         restaurants = RestaurantMenuRepository(engine)
         menus = MenuRepository(engine, restaurants)
+        users = UserRepository(engine, restaurants)
         yield {
             "jwt_secret": load_secret(),
             "restaurant_repository": restaurants,
             "menu_repository": menus,
-            "order_repository": OrderRepository(engine, menus),
-            "user_repository": UserRepository(engine, restaurants),
+            "order_repository": OrderRepository(engine, menus, users),
+            "user_repository": users,
         }
     finally:
         engine.dispose()
@@ -400,11 +403,12 @@ def place_takeaway_order(restaurant_id: int, order: OrderInput, repository: Orde
     return repository.place_order(restaurant_id, order)
 
 
-@app.get("/restaurants/{restaurant_id}/orders", dependencies=[RestaurantAccess])
+@app.get("/restaurants/{restaurant_id}/orders", dependencies=[RestaurantAccess], response_model_exclude_unset=True)
 def list_restaurant_orders(
     restaurant_id: int,
     restaurants: Repository,
     repository: Orders,
+    user: CurrentUser,
     order_type: OrderType | None = None,
     order_status: OrderStatusFilter | None = None,
     page: Annotated[int, Query(ge=1, le=SQLITE_INTEGER_MAX // 100)] = 1,
@@ -412,10 +416,12 @@ def list_restaurant_orders(
 ) -> OrderPage:
     if restaurants.get_restaurant(restaurant_id) is None:
         raise OrderResourceNotFound("Restaurant not found")
-    return repository.list_orders([restaurant_id], order_type, order_status, page, limit)
+    return repository.list_orders(
+        [restaurant_id], order_type, order_status, page, limit, include_biller=user.role == Role.ADMIN
+    )
 
 
-@app.get("/orders")
+@app.get("/orders", response_model_exclude_unset=True)
 def list_accessible_orders(
     user: CurrentUser,
     repository: Orders,
@@ -425,7 +431,9 @@ def list_accessible_orders(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> OrderPage:
     restaurant_ids = None if user.role == Role.ADMIN else user.restaurant_ids
-    return repository.list_orders(restaurant_ids, order_type, order_status, page, limit)
+    return repository.list_orders(
+        restaurant_ids, order_type, order_status, page, limit, include_biller=user.role == Role.ADMIN
+    )
 
 
 @app.get("/restaurants/{restaurant_id}/orders/{invoice_number}", dependencies=[RestaurantAccess])
@@ -461,9 +469,9 @@ def get_order(order_id: int, repository: Orders) -> Order:
     return repository.get_order(order_id)
 
 
-@app.get("/orders/{order_id}/billing", dependencies=[Depends(require_order_access)])
-def get_order_billing(order_id: int, repository: Orders) -> OrderBilling:
-    return repository.get_order_billing(order_id)
+@app.get("/orders/{order_id}/billing", dependencies=[Depends(require_order_access)], response_model_exclude_unset=True)
+def get_order_billing(order_id: int, repository: Orders, user: CurrentUser) -> OrderBilling:
+    return repository.get_order_billing(order_id, include_biller=user.role == Role.ADMIN)
 
 
 @app.get("/orders/{order_id}/menu-item-names", dependencies=[Depends(require_order_access)])
@@ -535,8 +543,8 @@ def abandon_order(order_id: int, abandonment: OrderAbandonment, repository: Orde
 
 
 @app.post("/orders/{order_id}/checkout", dependencies=[Depends(require_order_access)])
-def checkout_order(order_id: int, checkout: OrderCheckoutInput, repository: Orders) -> OrderBill:
-    return repository.checkout_order(order_id, checkout.order_total, checkout.amount_due)
+def checkout_order(order_id: int, checkout: OrderCheckoutInput, repository: Orders, user: CurrentUser) -> OrderBill:
+    return repository.checkout_order(order_id, checkout.order_total, checkout.amount_due, user_id=user.id)
 
 
 @app.put("/orders/{order_id}/promo-code", dependencies=[Depends(require_order_access)])

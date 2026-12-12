@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
 import { NativeSelect } from "@/components/base/select/select-native";
+import { CheckoutDetails } from "@/components/billing/checkout-details";
 import { ErrorBanner } from "@/components/feedback/error-banner";
 import { PageHeader } from "@/components/layout/page-header";
 import { api, type OrderListEntry, type OrderStatusFilter, type OrderType } from "@/lib/api";
@@ -79,6 +80,7 @@ const OrdersList = ({ restaurantId, locationLabels, orderType, orderStatus, page
                                         {order.type === "dine_in" ? `Dine-in · Table ${order.table_number}` : "Takeaway"}
                                     </p>
                                     {order.customer_name && <p className="break-words text-sm text-secondary">{order.customer_name}</p>}
+                                    <CheckoutDetails checkout={order} />
                                 </div>
                                 <div className="flex shrink-0 flex-col items-end gap-1">
                                     <OrderStatusBadge order={order} />

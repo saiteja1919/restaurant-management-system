@@ -5,6 +5,7 @@ import { Button } from "@/components/base/buttons/button";
 import { ButtonUtility } from "@/components/base/buttons/button-utility";
 import { Input } from "@/components/base/input/input";
 import { InputNumber } from "@/components/base/input/input-number";
+import { CheckoutDetails } from "@/components/billing/checkout-details";
 import { PaymentModal } from "@/components/billing/payment-modal";
 import { RemoveItemModal } from "@/components/billing/remove-item-modal";
 import { ErrorBanner, InlineError } from "@/components/feedback/error-banner";
@@ -44,6 +45,7 @@ const Receipt = ({ order, items, bill, itemName, backHref, backLabel }: {
             <h1 className="text-xl font-semibold text-primary">{bill.payment ? `${formatRupees(bill.payment.amount)} received` : "Order settled"}</h1>
             <p className="text-sm text-tertiary">{bill.payment ? paymentLabels[bill.payment.method] : "Zero balance"}</p>
             <p className="text-sm text-tertiary">{invoiceLabel(order)}</p>
+            <CheckoutDetails checkout={bill} />
             <p className="text-sm text-tertiary">{[order.customer_name, order.customer_phone, order.customer_email].filter(Boolean).join(" · ")}</p>
         </div>
         <ul className="divide-y divide-secondary border-y border-secondary">
@@ -521,6 +523,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                         {order && bill ? (
                             <>
                                 {bill.status === "checked_out" && <p className="text-sm font-medium text-secondary">Checked out · Awaiting payment</p>}
+                                <CheckoutDetails checkout={bill} />
                                 {bill.status === "abandoned" && <p className="text-sm text-tertiary">Abandoned · {order.abandonment_reason}</p>}
                                 {[order.customer_name, order.customer_phone, order.customer_email].some(Boolean) && (
                                     <p className="text-sm text-tertiary">

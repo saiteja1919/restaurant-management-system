@@ -196,6 +196,7 @@ CAPTAIN_SCOPED_ROUTES = {
     ("get", "/orders/{order_id}/billing"),
     ("get", "/orders/{order_id}/menu-item-names"),
     ("post", "/orders/{order_id}/items"),
+    ("post", "/orders/{order_id}/items/batch"),
     ("post", "/orders/{order_id}/items/{line_id}/remove"),
     ("post", "/orders/{order_id}/abandon"),
     ("patch", "/orders/{order_id}"),
