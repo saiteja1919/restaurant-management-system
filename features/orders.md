@@ -17,6 +17,14 @@ Placing an order saves it and its items in the database with status `in_progress
 
 From a location's **Tables** page, choose **Takeaway order**. Starting a takeaway order opens it in the order editor. **Find order** opens either order type by invoice number at the selected location. While an order is in progress, staff can add or remove items, change quantities, update customer details, apply or clear a promo code, or abandon the order with a reason. Staff can finalize the bill and record payment from the same screen.
 
+## Order summary
+
+The **Order summary** combines saved entries with the same menu item, portion, and saved unit price. For example, two Half sandwiches saved first and one saved later appear as one row with a quantity of three. Different portions and saved unit prices appear on separate rows. Receipts use the same grouping for dine-in and takeaway orders.
+
+On an open order, **Manage entries** expands a summary row with multiple saved entries. Staff can select an individual entry to change its quantity or remove it. The summary refreshes after either action. A row with a single saved entry shows those controls directly.
+
+[Order summary scenarios](../frontend/tests/order-summary.feature)
+
 ## Orders view
 
 Choose **Orders** in the left navigation to see orders from **All locations** you can access, newest first. Each order shows its location alongside its invoice number. Select a single location to view its orders in descending invoice order. Choose **All orders**, **Dine-in**, or **Takeaway** to filter by order type. Use **Status** to show **In progress**, **Awaiting payment**, **Settled**, or **Abandoned** orders. **Settled** includes paid orders and orders with a zero balance at checkout. **Checked out (all)** includes both **Settled** and **Awaiting payment**. Select an invoice to open that exact order, even if its table has since been reused. **Back to orders** restores the location and both filters. Captains can only view orders at their assigned locations.

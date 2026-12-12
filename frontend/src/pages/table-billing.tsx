@@ -12,6 +12,7 @@ import { FormModal } from "@/components/feedback/form-modal";
 import { PageHeader } from "@/components/layout/page-header";
 import { type MenuItem, type Order, type OrderBilling, type OrderLine, api } from "@/lib/api";
 import { formatRupees, fromPaise, plural, toPaise } from "@/lib/format";
+import { type OrderItemSummary, summarizeOrderItems } from "@/lib/order-items";
 import { useAsync } from "@/lib/use-async";
 import { TakeawayOrderLookup } from "./takeaway-orders";
 
@@ -23,14 +24,15 @@ interface DraftLine {
 }
 
 const portionName = (portion: string) => (portion === "standard" ? "" : portion);
-const lineTotal = (item: OrderLine) => fromPaise(toPaise(item.unit_price) * item.quantity);
+const lineTotal = (item: OrderItemSummary) => fromPaise(toPaise(item.unitPrice) * item.quantity);
 const paymentLabels = { card: "Card", upi: "UPI", cash: "Cash" };
 
 const invoiceLabel = (order: Order) =>
     `${order.table_number === null ? "Takeaway" : `Table ${order.table_number}`} · Invoice #${order.invoice_number}`;
 
-const Receipt = ({ order, bill, itemName, backHref, backLabel }: {
+const Receipt = ({ order, items, bill, itemName, backHref, backLabel }: {
     order: Order;
+    items: OrderItemSummary[];
     bill: OrderBilling;
     itemName: (id: number) => string;
     backHref: string;
@@ -45,12 +47,12 @@ const Receipt = ({ order, bill, itemName, backHref, backLabel }: {
             <p className="text-sm text-tertiary">{[order.customer_name, order.customer_phone, order.customer_email].filter(Boolean).join(" · ")}</p>
         </div>
         <ul className="divide-y divide-secondary border-y border-secondary">
-            {order.items.map((i) => (
-                <li key={i.id} className="flex justify-between gap-3 py-2 text-sm">
+            {items.map((item) => (
+                <li key={item.key} className="flex justify-between gap-3 py-2 text-sm">
                     <span className="text-secondary">
-                        {i.quantity} × {itemName(i.menu_item_id)} <span className="text-tertiary">{portionName(i.portion)}</span>
+                        {item.quantity} × {itemName(item.menuItemId)} <span className="text-tertiary">{portionName(item.portion)}</span>
                     </span>
-                    <span className="text-primary tabular-nums">{formatRupees(lineTotal(i))}</span>
+                    <span className="text-primary tabular-nums">{formatRupees(lineTotal(item))}</span>
                 </li>
             ))}
         </ul>
@@ -289,6 +291,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
 
     const order = active.data?.order;
     const bill = active.data?.bill;
+    const orderItems = summarizeOrderItems(order?.items ?? []);
     const r = restaurant.data;
     const isKnownOrderContext = !!r &&
         (!!order || isNewTakeaway || (table !== undefined && Number.isInteger(table) && table >= 1 && table <= r.table_count));
@@ -372,8 +375,29 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
         }
     };
 
+    const entryActions = (entry: OrderLine, label: string) => (
+        <div className="flex shrink-0 gap-1">
+            <ButtonUtility
+                size="xs"
+                color="tertiary"
+                icon={Edit01}
+                tooltip={`Change quantity of ${label}`}
+                isDisabled={isSending || isCheckingOut}
+                onClick={() => setEditingQuantity(entry)}
+            />
+            <ButtonUtility
+                size="xs"
+                color="tertiary"
+                icon={Trash01}
+                tooltip={`Remove ${label}`}
+                isDisabled={isSending || isCheckingOut}
+                onClick={() => setRemoving(entry)}
+            />
+        </div>
+    );
+
     if (order && bill?.settled) {
-        return <Receipt order={order} bill={bill} itemName={itemName} backHref={returnHref} backLabel={backLabel} />;
+        return <Receipt order={order} items={orderItems} bill={bill} itemName={itemName} backHref={returnHref} backLabel={backLabel} />;
     }
 
     const error = restaurant.error ?? menu.error ?? active.error;
@@ -493,7 +517,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                         )}
 
                         <InlineError message={sendError} />
-                        <h2 className="text-md font-semibold text-primary">Order</h2>
+                        <h2 className="text-md font-semibold text-primary">Order summary</h2>
                         {order && bill ? (
                             <>
                                 {bill.status === "checked_out" && <p className="text-sm font-medium text-secondary">Checked out · Awaiting payment</p>}
@@ -503,40 +527,45 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                                         {[order.customer_name, order.customer_phone, order.customer_email].filter(Boolean).join(" · ")}
                                     </p>
                                 )}
-                                <ul className="divide-y divide-secondary">
-                                    {order.items.map((i) => (
-                                        <li key={i.id} className="flex items-center gap-3 py-2.5 text-sm">
-                                            <div className="min-w-0 flex-1">
-                                                <p className="text-primary">
-                                                    {itemName(i.menu_item_id)} <span className="text-tertiary">{portionName(i.portion)}</span>
-                                                </p>
-                                                <p className="text-tertiary tabular-nums">
-                                                    {i.quantity} × {formatRupees(i.unit_price)}
-                                                </p>
-                                            </div>
-                                            <span className="font-medium text-primary tabular-nums">{formatRupees(lineTotal(i))}</span>
-                                            {canEdit && (
-                                                <div className="flex shrink-0 gap-1">
-                                                    <ButtonUtility
-                                                        size="xs"
-                                                        color="tertiary"
-                                                        icon={Edit01}
-                                                        tooltip={`Change quantity of ${itemName(i.menu_item_id)}`}
-                                                        isDisabled={isSending || isCheckingOut}
-                                                        onClick={() => setEditingQuantity(i)}
-                                                    />
-                                                    <ButtonUtility
-                                                        size="xs"
-                                                        color="tertiary"
-                                                        icon={Trash01}
-                                                        tooltip={`Remove ${itemName(i.menu_item_id)}`}
-                                                        isDisabled={isSending || isCheckingOut}
-                                                        onClick={() => setRemoving(i)}
-                                                    />
+                                <ul key={order.id} className="divide-y divide-secondary">
+                                    {orderItems.map((item) => {
+                                        const name = itemName(item.menuItemId);
+                                        const label = [name, portionName(item.portion)].filter(Boolean).join(" ");
+                                        return (
+                                            <li key={item.key} className="py-2.5 text-sm">
+                                                <div className="flex items-center gap-3">
+                                                    <div className="min-w-0 flex-1">
+                                                        <p className="text-primary">
+                                                            {name} <span className="text-tertiary">{portionName(item.portion)}</span>
+                                                        </p>
+                                                        <p className="text-tertiary tabular-nums">
+                                                            {item.quantity} × {formatRupees(item.unitPrice)}
+                                                        </p>
+                                                    </div>
+                                                    <span className="font-medium text-primary tabular-nums">{formatRupees(lineTotal(item))}</span>
+                                                    {canEdit && item.entries.length === 1 && entryActions(item.entries[0], name)}
                                                 </div>
-                                            )}
-                                        </li>
-                                    ))}
+                                                {canEdit && item.entries.length > 1 && (
+                                                    <details className="mt-1 text-xs text-tertiary">
+                                                        <summary
+                                                            aria-label={`Manage entries for ${label}`}
+                                                            className="w-fit cursor-pointer rounded outline-focus-ring focus-visible:outline-2"
+                                                        >
+                                                            Manage entries
+                                                        </summary>
+                                                        <ul className="mt-1 divide-y divide-secondary rounded-md bg-secondary px-2">
+                                                            {item.entries.map((entry, index) => (
+                                                                <li key={entry.id} className="flex items-center justify-between gap-2 py-1">
+                                                                    <span className="tabular-nums">{plural(entry.quantity, "unit")}</span>
+                                                                    {entryActions(entry, `entry ${index + 1} for ${label}`)}
+                                                                </li>
+                                                            ))}
+                                                        </ul>
+                                                    </details>
+                                                )}
+                                            </li>
+                                        );
+                                    })}
                                 </ul>
                                 {!order.items.length && <p className="text-sm text-tertiary">This order has no items.</p>}
                                 <BillTotals bill={bill} />
