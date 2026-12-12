@@ -16,6 +16,7 @@ import { formatRupees, fromPaise, plural, toPaise } from "@/lib/format";
 import { type OrderItemSummary, summarizeOrderItems } from "@/lib/order-items";
 import { useAsync } from "@/lib/use-async";
 import { TakeawayOrderLookup } from "./takeaway-orders";
+import { PendingTakeawayOrders } from "./pending-takeaway-orders";
 
 /** An item picked but not yet sent to the bill. */
 interface DraftLine {
@@ -422,6 +423,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                 </div>
             )}
 
+            {isNewTakeaway && r && <PendingTakeawayOrders restaurantId={restaurantId} />}
             {isTakeaway && !isNewTakeaway && active.isLoading && !order && <p role="status" className="text-sm text-tertiary">Loading order…</p>}
             {isKnownOrderContext && (
                 <div className={canAdd ? "grid grid-cols-1 items-start gap-6 max-lg:pb-20 lg:grid-cols-5" : "mx-auto max-w-2xl"}>
