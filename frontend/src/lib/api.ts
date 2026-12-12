@@ -171,6 +171,7 @@ export interface OrderBilling extends FinalizedBill, CheckoutAttribution {
     abandoned_by?: string;
     status: OrderStatus;
     payment: Payment | null;
+    payments: PaymentInput[];
 }
 
 /** Server-side limit on entries per batch request. */
@@ -337,4 +338,6 @@ export const api = {
         request<FinalizedBill>(`/orders/${orderId}/checkout`, { method: "POST", body: JSON.stringify(checkout) }),
     recordOrderPayment: (orderId: number, payment: PaymentInput) =>
         request<Payment>(`/orders/${orderId}/payment`, { method: "POST", body: JSON.stringify(payment) }),
+    recordOrderSplitPayment: (orderId: number, payments: PaymentInput[]) =>
+        request<PaymentInput[]>(`/orders/${orderId}/payments`, { method: "POST", body: JSON.stringify({ payments }) }),
 };

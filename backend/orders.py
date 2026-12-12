@@ -191,6 +191,19 @@ class OrderPaymentInput(BaseModel):
         return amount
 
 
+class SplitPaymentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    payments: Annotated[list[OrderPaymentInput], Field(min_length=2, max_length=3)]
+
+    @field_validator("payments")
+    @classmethod
+    def unique_methods(cls, payments: list[OrderPaymentInput]) -> list[OrderPaymentInput]:
+        if len({payment.method for payment in payments}) != len(payments):
+            raise ValueError("Each payment method can only be used once")
+        return payments
+
+
 class OrderItem(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -289,6 +302,7 @@ class OrderBilling(CheckoutDetails):
     amount_due: str
     settled: bool
     payment: OrderPayment | None
+    payments: list[OrderPaymentInput] = []
     abandoned_at: _OrderTimestamp | None = None
     abandoned_by: str | None = None
 
@@ -366,6 +380,14 @@ class _OrderPaymentRow(Base):
             validate_strings=True,
         )
     )
+    amount: Mapped[str]
+
+
+class _SplitPaymentRow(Base):
+    __tablename__ = "order_payment_parts"
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("order_payments.order_id"), primary_key=True)
+    method: Mapped[str] = mapped_column(primary_key=True)
     amount: Mapped[str]
 
 
@@ -768,6 +790,7 @@ class OrderRepository:
             if result is None:
                 raise OrderResourceNotFound("Order not found")
             order, promo, payment = result
+            parts = list(session.scalars(select(_SplitPaymentRow).where(_SplitPaymentRow.order_id == order_id)))
             bill = order.bill
             amounts = bill or self._bill_amounts(order, promo)
             billing = OrderBilling(
@@ -778,7 +801,9 @@ class OrderRepository:
                 discount=amounts.discount,
                 amount_due=amounts.amount_due,
                 settled=payment is not None or (bill is not None and amounts.amount_due == "0.00"),
-                payment=OrderPayment.model_validate(payment) if payment is not None else None,
+                payment=OrderPayment.model_validate(payment) if payment is not None and not parts else None,
+                payments=[OrderPaymentInput(method=part.method, amount=part.amount) for part in parts]
+                if parts else ([OrderPaymentInput(method=payment.method, amount=payment.amount)] if payment else []),
                 checked_out_at=bill.checked_out_at if bill is not None else None,
                 abandoned_at=order.abandoned_at,
             )
@@ -967,6 +992,8 @@ class OrderRepository:
 
             saved = session.get(_OrderPaymentRow, order_id)
             if saved is not None:
+                if session.scalar(select(_SplitPaymentRow.order_id).where(_SplitPaymentRow.order_id == order_id)) is not None:
+                    raise OrderConflict("A different payment is already recorded for this bill")
                 if (saved.method, saved.amount) != (payment.method, payment.amount):
                     raise OrderConflict("A different payment is already recorded for this bill")
                 return OrderPayment.model_validate(saved)
@@ -977,3 +1004,22 @@ class OrderRepository:
             saved = _OrderPaymentRow(order_id=order_id, method=payment.method, amount=payment.amount)
             session.add(saved)
             return OrderPayment.model_validate(saved)
+
+    def record_split_payment(self, order_id: int, payment: SplitPaymentInput) -> list[OrderPaymentInput]:
+        with Session(self._engine) as session, session.begin():
+            order = self._lock_order(session, order_id)
+            if order.status != OrderStatus.CHECKED_OUT or order.bill is None:
+                raise OrderConflict("Order has no finalized bill")
+            saved = session.get(_OrderPaymentRow, order_id)
+            if saved is not None:
+                parts = list(session.scalars(select(_SplitPaymentRow).where(_SplitPaymentRow.order_id == order_id)))
+                existing = {part.method: part.amount for part in parts} if parts else {saved.method: saved.amount}
+                if existing != {part.method: part.amount for part in payment.payments}:
+                    raise OrderConflict("A different payment is already recorded for this bill")
+                return payment.payments
+            if sum(_rupees_to_paise(part.amount) for part in payment.payments) != _rupees_to_paise(order.bill.amount_due):
+                raise OrderConflict(f"Submitted amount does not match the amount due of {order.bill.amount_due}")
+            session.add(_OrderPaymentRow(order_id=order_id, method=payment.payments[0].method, amount=payment.payments[0].amount))
+            session.flush()
+            session.add_all(_SplitPaymentRow(order_id=order_id, method=part.method, amount=part.amount) for part in payment.payments)
+            return payment.payments

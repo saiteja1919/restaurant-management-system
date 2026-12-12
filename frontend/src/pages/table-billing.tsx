@@ -43,8 +43,8 @@ const Receipt = ({ order, items, bill, itemName, backHref, backLabel }: {
     <div className="mx-auto flex max-w-md flex-col gap-5 rounded-2xl bg-primary p-6 shadow-xs ring-1 ring-secondary">
         <div className="flex flex-col items-center gap-2 text-center">
             <CheckCircle className="size-10 text-fg-success-primary" aria-hidden="true" />
-            <h1 className="text-xl font-semibold text-primary">{bill.payment ? `${formatRupees(bill.payment.amount)} received` : "Order settled"}</h1>
-            <p className="text-sm text-tertiary">{bill.payment ? paymentLabels[bill.payment.method] : "Zero balance"}</p>
+            <h1 className="text-xl font-semibold text-primary">{bill.payments.length ? `${formatRupees(bill.amount_due)} received` : "Order settled"}</h1>
+            <p className="text-sm text-tertiary">{bill.payments.length ? bill.payments.map((payment) => `${paymentLabels[payment.method]}: ${formatRupees(payment.amount)}`).join(" · ") : "Zero balance"}</p>
             <p className="text-sm text-tertiary">{invoiceLabel(order)}</p>
             <CheckoutDetails checkout={bill} />
             <p className="text-sm text-tertiary">{[order.customer_name, order.customer_phone, order.customer_email].filter(Boolean).join(" · ")}</p>

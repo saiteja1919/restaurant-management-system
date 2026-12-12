@@ -205,6 +205,7 @@ CAPTAIN_SCOPED_ROUTES = {
     ("post", "/orders/{order_id}/checkout"),
     ("put", "/orders/{order_id}/promo-code"),
     ("post", "/orders/{order_id}/payment"),
+    ("post", "/orders/{order_id}/payments"),
 }
 
 

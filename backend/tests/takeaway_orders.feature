@@ -280,6 +280,12 @@ Feature: Place and edit takeaway orders
       | cash   |
 
   @takeaway_payment
+  Scenario: Settle a finalized takeaway bill using cash and UPI
+    Given Central has a finalized takeaway bill for ₹199.00
+    When captains record a split payment of ₹50.00 cash and ₹149.00 UPI
+    Then the bill is settled with both split payment amounts
+
+  @takeaway_payment
   Scenario: Keep the original discount when a duplicate promo code is rejected
     Given Central has an in-progress takeaway order for two Half paneer sandwiches
     And an admin registered promo code "LUNCH50" for a ₹50.00 discount

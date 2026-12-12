@@ -345,6 +345,8 @@ def verify_unsettled_billing(captain, order, status):
         "amount_due": "149.00",
         "settled": False,
         "payment": None,
+        "payments": [],
+        "abandoned_at": None,
     }
     assert get_order(captain, order["id"])["status"] == status
 
@@ -356,6 +358,7 @@ def verify_paid_billing(captain, order, sandwich):
     assert details["amount_due"] == "149.00"
     assert details["settled"] is True
     assert details["payment"] == {"order_id": order["id"], "method": "card", "amount": "149.00"}
+    assert details["payments"] == [{"method": "card", "amount": "149.00"}]
     names = captain.get(f"/orders/{order['id']}/menu-item-names")
     assert names.status_code == 200, names.text
     assert names.json() == {str(sandwich["id"]): sandwich["name"]}

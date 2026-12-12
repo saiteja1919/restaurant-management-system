@@ -621,6 +621,23 @@ def submit_payment(client, order, docstring):
     return client.post(f"/orders/{order['id']}/payment", json=json.loads(docstring))
 
 
+@when("captains record a split payment of ₹50.00 cash and ₹149.00 UPI", target_fixture="payment")
+def record_split_payment(client, order):
+    return client.post(f"/orders/{order['id']}/payments", json={"payments": [
+        {"method": "cash", "amount": "50.00"}, {"method": "upi", "amount": "149.00"},
+    ]})
+
+
+@then("the bill is settled with both split payment amounts")
+def verify_split_payment(client, order, payment):
+    assert payment.status_code == 200, payment.text
+    billing = client.get(f"/orders/{order['id']}/billing").json()
+    assert billing["settled"] is True
+    assert sorted(billing["payments"], key=lambda part: part["method"]) == [
+        {"method": "cash", "amount": "50.00"}, {"method": "upi", "amount": "149.00"},
+    ]
+
+
 @when(parsers.parse('captains record a "{method}" payment of ₹{amount}'), target_fixture="payment")
 def record_payment(client, order, method, amount):
     return client.post(f"/orders/{order['id']}/payment", json={"method": method, "amount": amount})

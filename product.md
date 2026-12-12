@@ -15,7 +15,7 @@ The next frontend task is to **connect takeaway order entry to the existing API*
 | [Takeaway orders](features/orders.md) | Backend implemented for placement with optional customer details, lookup by order ID or by pickup number at a location, item and customer detail edits, and abandonment with a reason. Frontend integration is pending. |
 | [Dine-in orders](features/orders.md) | Backend and frontend support order entry by table, occupied table lookup, transfers, checkout, and payment recording. |
 | [Checkout](features/checkout-and-payment.md) | Backend finalizes takeaway and dine-in bills and settles zero balances automatically. |
-| [Payment recording](features/checkout-and-payment.md) | Backend records one card, UPI, or cash payment per finalized bill. Split payments are deferred. |
+| [Payment recording](features/checkout-and-payment.md) | Backend and frontend record single-method or split card, UPI, and cash payments for finalized bills. |
 | [Promo codes](features/promo-codes.md) | Backend supports one flat discount code per in-progress order. Checkout locks the code and discount. |
 | [Meal subscriptions](features/subscriptions.md) | Planned. Monthly billing and payment. |
 | [Expenses](features/expenses.md) | Planned. Can be developed independently of checkout. |

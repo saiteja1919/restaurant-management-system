@@ -56,6 +56,7 @@ from orders import (
     OrderPage,
     OrderPayment,
     OrderPaymentInput,
+    SplitPaymentInput,
     OrderRepository,
     OrderResourceNotFound,
     OrderStatusFilter,
@@ -557,6 +558,11 @@ def set_bill_promo(order_id: int, promo: BillPromoUpdate, repository: Orders) ->
 @app.post("/orders/{order_id}/payment", dependencies=[Depends(require_order_access)])
 def record_payment(order_id: int, payment: OrderPaymentInput, repository: Orders) -> OrderPayment:
     return repository.record_payment(order_id, payment)
+
+
+@app.post("/orders/{order_id}/payments", dependencies=[Depends(require_order_access)])
+def record_split_payment(order_id: int, payment: SplitPaymentInput, repository: Orders) -> list[OrderPaymentInput]:
+    return repository.record_split_payment(order_id, payment)
 
 
 app.include_router(admin)
