@@ -525,6 +525,12 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                                 {bill.status === "checked_out" && <p className="text-sm font-medium text-secondary">Checked out · Awaiting payment</p>}
                                 <CheckoutDetails checkout={bill} />
                                 {bill.status === "abandoned" && <p className="text-sm text-tertiary">Abandoned · {order.abandonment_reason}</p>}
+                                {bill.status === "abandoned" && bill.abandoned_at && (
+                                    <p className="text-sm text-tertiary">
+                                        Abandoned {bill.abandoned_by && <>by {bill.abandoned_by} · </>}
+                                        <time dateTime={bill.abandoned_at}>{new Date(bill.abandoned_at).toLocaleString()}</time>
+                                    </p>
+                                )}
                                 {[order.customer_name, order.customer_phone, order.customer_email].some(Boolean) && (
                                     <p className="text-sm text-tertiary">
                                         {[order.customer_name, order.customer_phone, order.customer_email].filter(Boolean).join(" · ")}

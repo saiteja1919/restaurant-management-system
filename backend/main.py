@@ -64,6 +64,7 @@ from orders import (
     PromoCodeInput,
     TableOrderSummary,
     migrate_checkout_attribution,
+    migrate_abandonment_attribution,
     migrate_order_invoice_numbers,
 )
 from restaurants import Restaurant, RestaurantInput, RestaurantMenuRepository
@@ -88,6 +89,7 @@ async def lifespan(
         migrate_order_invoice_numbers(engine)
         Base.metadata.create_all(engine)
         migrate_checkout_attribution(engine)
+        migrate_abandonment_attribution(engine)
         migrate_menu_items(engine)
         restaurants = RestaurantMenuRepository(engine)
         menus = MenuRepository(engine, restaurants)
@@ -538,8 +540,8 @@ def remove_order_item(
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(require_order_access)],
 )
-def abandon_order(order_id: int, abandonment: OrderAbandonment, repository: Orders) -> None:
-    repository.abandon_order(order_id, abandonment.reason)
+def abandon_order(order_id: int, abandonment: OrderAbandonment, repository: Orders, user: CurrentUser) -> None:
+    repository.abandon_order(order_id, abandonment.reason, user_id=user.id)
 
 
 @app.post("/orders/{order_id}/checkout", dependencies=[Depends(require_order_access)])

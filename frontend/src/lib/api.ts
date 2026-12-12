@@ -167,6 +167,8 @@ interface FinalizedBill {
 }
 
 export interface OrderBilling extends FinalizedBill, CheckoutAttribution {
+    abandoned_at: string | null;
+    abandoned_by?: string;
     status: OrderStatus;
     payment: Payment | null;
 }

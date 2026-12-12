@@ -369,10 +369,19 @@ def verify_catalog_price(client, sandwich, price):
 
 
 @when(parsers.parse('captains mark that order as abandoned with reason "{reason}"'))
-@when(parsers.parse('captains edit the abandonment reason to "{reason}"'))
 def abandon_order(client, order, reason):
     response = client.post(f"/orders/{order['id']}/abandon", json={"reason": reason})
     assert response.status_code == 204, response.text
+
+
+@when(parsers.parse('captains try to change the abandonment reason to "{reason}"'), target_fixture="repeat_abandonment")
+def repeat_abandon_order(client, order, reason):
+    return client.post(f"/orders/{order['id']}/abandon", json={"reason": reason})
+
+
+@then("the repeated abandonment is rejected")
+def verify_repeat_abandonment(repeat_abandonment):
+    assert repeat_abandonment.status_code == 409
 
 
 @then("the saved order is abandoned and keeps its original invoice number")

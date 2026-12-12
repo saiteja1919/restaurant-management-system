@@ -289,6 +289,8 @@ class OrderBilling(CheckoutDetails):
     amount_due: str
     settled: bool
     payment: OrderPayment | None
+    abandoned_at: _OrderTimestamp | None = None
+    abandoned_by: str | None = None
 
 
 class _OrderRow(Base):
@@ -325,6 +327,8 @@ class _OrderRow(Base):
     customer_email: Mapped[str | None]
     promo_code: Mapped[str | None] = mapped_column(ForeignKey("promo_codes.code"))
     abandonment_reason: Mapped[str | None]
+    abandoned_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    abandoned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     items: Mapped[list[_OrderItemRow]] = relationship(order_by="_OrderItemRow.id")
     bill: Mapped[_OrderBillRow | None] = relationship()
@@ -405,6 +409,19 @@ def migrate_checkout_attribution(engine: Engine) -> None:
             )
         if "checked_out_at" not in columns:
             connection.exec_driver_sql("ALTER TABLE order_bills ADD COLUMN checked_out_at DATETIME")
+
+
+def migrate_abandonment_attribution(engine: Engine) -> None:
+    if engine.dialect.name != "sqlite":
+        return
+    with Session(engine) as session, session.begin():
+        lock_sqlite_writer(session)
+        connection = session.connection()
+        columns = {column["name"] for column in inspect(connection).get_columns("orders")}
+        if "abandoned_by_user_id" not in columns:
+            connection.exec_driver_sql("ALTER TABLE orders ADD COLUMN abandoned_by_user_id INTEGER REFERENCES users(id)")
+        if "abandoned_at" not in columns:
+            connection.exec_driver_sql("ALTER TABLE orders ADD COLUMN abandoned_at DATETIME")
 
 
 def migrate_order_invoice_numbers(engine: Engine) -> None:
@@ -763,12 +780,18 @@ class OrderRepository:
                 settled=payment is not None or (bill is not None and amounts.amount_due == "0.00"),
                 payment=OrderPayment.model_validate(payment) if payment is not None else None,
                 checked_out_at=bill.checked_out_at if bill is not None else None,
+                abandoned_at=order.abandoned_at,
             )
             biller_id = bill.checked_out_by_user_id if include_biller and bill is not None else None
+            abandoned_by_id = order.abandoned_by_user_id if include_biller else None
         if biller_id is not None:
             name = self._users.get_names([biller_id]).get(biller_id)
             if name is not None:
                 billing.checked_out_by = name
+        if abandoned_by_id is not None:
+            name = self._users.get_names([abandoned_by_id]).get(abandoned_by_id)
+            if name is not None:
+                billing.abandoned_by = name
         return billing
 
     def _load_order(self, query: Select[tuple[_OrderRow]]) -> Order:
@@ -851,13 +874,15 @@ class OrderRepository:
                 item.removed = True
                 item.removal_comment = comment
 
-    def abandon_order(self, order_id: int, reason: str) -> None:
+    def abandon_order(self, order_id: int, reason: str, *, user_id: int) -> None:
         with Session(self._engine) as session, session.begin():
             order = self._lock_order(session, order_id)
-            if order.status not in (OrderStatus.IN_PROGRESS, OrderStatus.ABANDONED):
+            if order.status != OrderStatus.IN_PROGRESS:
                 raise OrderConflict("Order is no longer in progress")
             order.status = OrderStatus.ABANDONED
             order.abandonment_reason = reason
+            order.abandoned_by_user_id = user_id
+            order.abandoned_at = datetime.now(UTC)
 
     def checkout_order(
         self, order_id: int, order_total: str, amount_due: str | None = None, *, user_id: int

@@ -11,7 +11,7 @@
 
 ## Order lifecycle
 
-Placing an order saves it and its items in the database with status `in_progress`. Captains can edit customer details, items, and the promo code while the order is in progress. Captains must give a nonblank reason to mark an order `abandoned` before checkout and can revise the reason afterward. The abandoned order keeps its items, order ID, invoice number, and (for dine-in) table number for reference. Finalizing the bill changes the order status to `checked_out` and locks order and promo edits. See [checkout and payment](checkout-and-payment.md) for bill finalization.
+Placing an order saves it and its items in the database with status `in_progress`. Captains can edit customer details, items, and the promo code while the order is in progress. Captains must give a nonblank reason to mark an order `abandoned` before checkout. The system records the user and time, and the reason cannot be changed afterward. The abandoned order keeps its items, order ID, invoice number, and (for dine-in) table number for reference. Finalizing the bill changes the order status to `checked_out` and locks order and promo edits. See [checkout and payment](checkout-and-payment.md) for bill finalization.
 
 ## Takeaway screen
 
@@ -73,7 +73,7 @@ The startup migration replaces the old `pickup_number` column with `invoice_numb
 | `POST /orders/{order_id}/items/batch` | Add a nonempty `items` array to an in-progress order in one transaction. Each entry supplies `menu_item_id`, `portion`, and `quantity`. Returns `201` with the created lines and their IDs in request order. |
 | `PATCH /orders/{order_id}/items/{line_id}` | Set the saved line's `quantity` to a positive integer. Returns `200` with the updated line and its saved unit price. |
 | `POST /orders/{order_id}/items/{line_id}/remove` | Remove a line from an in-progress order. Accepts an optional body with `comment`. Returns `204`. |
-| `POST /orders/{order_id}/abandon` | Mark an in-progress order abandoned or replace the reason on an already-abandoned order. Requires a nonblank `reason` and returns `204`. Order lookups return the latest saved `abandonment_reason`. |
+| `POST /orders/{order_id}/abandon` | Mark an in-progress order abandoned, recording the signed-in user and server time. Requires a nonblank `reason` and returns `204`. Already-abandoned orders return `409`. Order lookups return the saved `abandonment_reason`. |
 | `PUT /orders/{order_id}/promo-code` | Apply, replace, or remove a promo code on an in-progress order. Returns a preview of the discount and amount due. |
 | `POST /orders/{order_id}/checkout` | Finalize the bill and its promo discount. Requires the pre-discount `order_total` and, when a promo is applied, `amount_due`. A retry with matching amounts returns the saved bill. |
 

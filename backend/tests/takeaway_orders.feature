@@ -154,14 +154,15 @@ Feature: Place and edit takeaway orders
     Then the second Central order has a higher invoice number than the first
 
   @takeaway_abandonment_reason
-  Scenario: Update the reason on an already abandoned takeaway order
+  Scenario: Keep the original reason on an already abandoned takeaway order
     Given Central has an in-progress takeaway order for two Half paneer sandwiches
     When captains mark that order as abandoned with reason "Customer left before checkout"
     And captains view the saved order at Central by its invoice number
     Then the viewed order is abandoned and shows the reason "Customer left before checkout"
-    When captains edit the abandonment reason to "Customer changed plans"
-    And captains view the saved order at Central by its invoice number
-    Then the viewed order is abandoned and shows the reason "Customer changed plans"
+    When captains try to change the abandonment reason to "Customer changed plans"
+    Then the repeated abandonment is rejected
+    When captains view the saved order at Central by its invoice number
+    Then the viewed order is abandoned and shows the reason "Customer left before checkout"
     And the saved order is abandoned and keeps its original invoice number
     And the order contains two Half paneer sandwiches at ₹99.50 each
 
