@@ -4,7 +4,7 @@ A restaurant management system for owners and restaurant staff, covering order t
 
 ## Implementation progress
 
-The next frontend task is to **connect takeaway order entry to the existing API**. [Orders spec](features/orders.md#fastapi-endpoints)
+Takeaway and dine-in ordering, checkout, and payment recording are available in both the backend and frontend. See the [orders](features/orders.md) and [checkout and payment](features/checkout-and-payment.md) specs for the current workflows.
 
 | Feature | Status |
 | :--- | :--- |
@@ -12,11 +12,12 @@ The next frontend task is to **connect takeaway order entry to the existing API*
 | [Menu setup and restaurant assignment](features/menus.md) | Backend and frontend implemented |
 | [Menu items and portion prices](features/menus.md) | Backend and frontend support item creation, editing, discontinuation, and restoration. |
 | [Menu item CSV import and export](frontend/README.md#bulk-menu-items-csv) | Frontend supports CSV import and export. The backend saves imported items in a single batch. |
-| [Takeaway orders](features/orders.md) | Backend implemented for placement with optional customer details, lookup by order ID or by pickup number at a location, item and customer detail edits, and abandonment with a reason. Frontend integration is pending. |
-| [Dine-in orders](features/orders.md) | Backend and frontend support order entry by table, occupied table lookup, transfers, checkout, and payment recording. |
-| [Checkout](features/checkout-and-payment.md) | Backend finalizes takeaway and dine-in bills and settles zero balances automatically. |
+| [Takeaway orders](features/orders.md) | Backend and frontend support order entry, optional customer details, invoice lookup, item and customer detail edits, abandonment with a reason, checkout, and payment. |
+| [Dine-in orders](features/orders.md) | Backend and frontend support order entry by table, occupied table lookup, transfers, batch item additions, checkout, and payment recording. |
+| [Order history](features/orders.md#orders-view) | Backend and frontend list accessible orders across locations, with type and status filters and links to saved orders. Dine-in and takeaway orders share a per-location invoice sequence. |
+| [Checkout](features/checkout-and-payment.md) | Backend and frontend finalize takeaway and dine-in bills, record checkout attribution, and settle zero balances automatically. |
 | [Payment recording](features/checkout-and-payment.md) | Backend and frontend record single-method or split card, UPI, and cash payments for finalized bills. |
-| [Promo codes](features/promo-codes.md) | Backend supports one flat discount code per in-progress order. Checkout locks the code and discount. |
+| [Promo codes](features/promo-codes.md) | Backend and frontend support applying or clearing one flat discount code per in-progress order. Checkout locks the code and discount. |
 | [Meal subscriptions](features/subscriptions.md) | Planned. Monthly billing and payment. |
 | [Expenses](features/expenses.md) | Planned. Can be developed independently of checkout. |
 
@@ -30,7 +31,6 @@ These capabilities are implemented on the source branch and await integration wi
 
 - **Admin accounting dashboard and reporting API** with payment history, filters for restaurant, payment method, and date, and totals.
 - **Billing audit and receipt details** including reusable customer records, item name snapshots, who opened each order, quantity changes with staff and timestamps, who recorded each payment and when, and optional UPI references.
-- **Batch additions to an open table order** so staff can save several new items in one request.
 - **Occupied-table count guard** to prevent reducing the table count below an occupied table number. The current grid keeps affected occupied tables visible until their orders close.
 
 ## Users
