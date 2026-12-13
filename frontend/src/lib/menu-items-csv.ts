@@ -120,9 +120,7 @@ function parseMenuCsvCells(text: string): string[][] {
     const ignoredColumns = cells[0]?.map((title) => title.trim().toLowerCase() === "id");
     if (!ignoredColumns?.includes(true)) return cells;
 
-    return cells
-        .map((row) => row.filter((_, index) => !ignoredColumns[index]))
-        .filter((row) => row.some((cell) => cell.trim() !== ""));
+    return cells.map((row) => row.filter((_, index) => !ignoredColumns[index])).filter((row) => row.some((cell) => cell.trim() !== ""));
 }
 
 // ---------- template / export ----------
@@ -145,7 +143,10 @@ export function addPortions(portions: string[], labels: string[]): string[] {
 
 /** Every portion label used by these items, in first-seen order. */
 export function portionsOf(items: MenuItem[]): string[] {
-    return addPortions([], items.flatMap((item) => Object.keys(item.prices)));
+    return addPortions(
+        [],
+        items.flatMap((item) => Object.keys(item.prices)),
+    );
 }
 
 /** Current menu items in the import format, so they can be edited in a spreadsheet and re-imported. */
@@ -155,13 +156,7 @@ export function itemsToCsv(items: MenuItem[]): string {
     if (portions.length === 0) portions.push("standard");
 
     const header = [...BASE_HEADERS, ...portions.map((p) => `price:${p}`)];
-    const rows = items.map((item) => [
-        item.name,
-        item.category,
-        item.description ?? "",
-        item.image_url ?? "",
-        ...portions.map((p) => item.prices[p] ?? ""),
-    ]);
+    const rows = items.map((item) => [item.name, item.category, item.description ?? "", item.image_url ?? "", ...portions.map((p) => item.prices[p] ?? "")]);
     return toCsv([header, ...rows]);
 }
 
@@ -232,7 +227,14 @@ export function openCsv(fileName: string, text: string): EditableCsv {
     if (!names.includes("name") || !names.includes("category")) {
         throw new Error("This doesn't look like a menu items CSV: it needs “name” and “category” columns.");
     }
-    return { fileName, cells, portions: addPortions([], priceColumns(cells[0]).map((c) => c.label)) };
+    return {
+        fileName,
+        cells,
+        portions: addPortions(
+            [],
+            priceColumns(cells[0]).map((c) => c.label),
+        ),
+    };
 }
 
 /**
@@ -340,12 +342,22 @@ function findChanges(saved: MenuItem, next: MenuItemInput): ItemChange[] {
     return changes;
 }
 
-/** Records on each row with an id how it differs from the item on the menu. */
-function markChanges(rows: CsvRow[], items: MenuItem[]): CsvRow[] {
+/**
+ * Records on each row with an id how it differs from the item on the menu. When it matches, the first other
+ * version it differs from (such as a chosen restaurant's) gives its changes, so the row is still saved there.
+ */
+function markChanges(rows: CsvRow[], items: MenuItem[], otherVersions: MenuItem[][] = []): CsvRow[] {
     const saved = new Map(items.map((i) => [i.id, i]));
+    const others = otherVersions.map((list) => new Map(list.map((i) => [i.id, i])));
     return rows.map((r) => {
         const item = r.id !== null && r.errors.length === 0 ? saved.get(r.id) : undefined;
-        return item ? { ...r, changes: findChanges(item, r.item) } : r;
+        if (!item) return r;
+        let changes = findChanges(item, r.item);
+        for (const version of others) {
+            const theirs = version.get(r.id!);
+            if (changes.length === 0 && theirs) changes = findChanges(theirs, r.item);
+        }
+        return { ...r, changes };
     });
 }
 
@@ -415,7 +427,9 @@ function validateRows(rows: CsvValues[], items: MenuItem[]): CsvRow[] {
     const itemsByNameAndCategory = new Map<string, MenuItem | null>();
     for (const item of items) {
         const key = duplicateKey(item);
-        itemsByNameAndCategory.set(key, itemsByNameAndCategory.has(key) ? null : item);
+        // A restaurant's version of an item shares its id, so it is not a second item.
+        const found = itemsByNameAndCategory.get(key);
+        itemsByNameAndCategory.set(key, found === undefined || found?.id === item.id ? item : null);
     }
     const seenIds = new Set<number>();
 
@@ -445,8 +459,8 @@ function validateRows(rows: CsvValues[], items: MenuItem[]): CsvRow[] {
             item: {
                 name: saved?.name ?? name,
                 category: saved?.category ?? category,
-                description: values.description === undefined ? saved?.description ?? null : values.description || null,
-                image_url: values.image_url === undefined ? saved?.image_url ?? null : values.image_url || null,
+                description: values.description === undefined ? (saved?.description ?? null) : values.description || null,
+                image_url: values.image_url === undefined ? (saved?.image_url ?? null) : values.image_url || null,
                 prices,
             },
             errors,
@@ -454,7 +468,10 @@ function validateRows(rows: CsvValues[], items: MenuItem[]): CsvRow[] {
     });
 }
 
-/** Works out what importing each row would do to a menu with these items. Run it again after editing a row. */
-export function checkRows(rows: CsvValues[], items: MenuItem[]): CsvRow[] {
-    return markDuplicates(markChanges(validateRows(rows, items), items), items);
+/**
+ * Works out what importing each row would do to a menu with these items. Run it again after editing a row.
+ * `otherVersions` are the same items as other places the rows apply to have them, such as chosen restaurants.
+ */
+export function checkRows(rows: CsvValues[], items: MenuItem[], otherVersions: MenuItem[][] = []): CsvRow[] {
+    return markDuplicates(markChanges(validateRows(rows, items), items, otherVersions), items);
 }

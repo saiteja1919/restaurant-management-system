@@ -18,4 +18,5 @@ markers = [
     "takeaway_checkout: Takeaway bill finalization",
     "takeaway_payment: Takeaway promo codes and payment recording",
     "dine_in_orders: Table orders and bill settlement",
+    "restaurant_menu_items: Items as each restaurant sells them, and their stock states",
 ]

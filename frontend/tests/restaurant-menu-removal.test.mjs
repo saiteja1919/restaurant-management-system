@@ -39,7 +39,7 @@ test("puts each remove button on its own menu card outside the menu link", async
         const cards = html.match(/<li\b[^>]*>[\s\S]*?<\/li>/g) ?? [];
 
         for (const menu of menus) {
-            const href = `href="/menus/${menu.id}"`;
+            const href = `href="/menus/${menu.id}?restaurant=7"`;
             const label = `aria-label="Remove ${menu.name} from this restaurant"`;
             const card = cards.find((entry) => entry.includes(href));
             assert.ok(card, `Expected a card linking to ${menu.name}`);

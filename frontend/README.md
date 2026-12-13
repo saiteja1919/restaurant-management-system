@@ -15,10 +15,14 @@ npm run dev        # http://localhost:5173
 The Vite dev server proxies `/api/*` to the backend, so no CORS setup is needed. To point at a different backend, set `API_PROXY_TARGET=http://host:port` (dev) or `VITE_API_URL=https://api.example.com` (build).
 
 ```bash
+npm test           # all frontend tests
 npm run build      # type-check + production build into dist/
-node --test tests/table-billing.test.mjs
-npm run test:csv   # run the menu CSV Gherkin scenarios
 ```
+
+Run `npm test` and `npm run build` before pushing; both must pass. `npm test` runs two suites, which can also be run separately:
+
+- `npm run test:csv` — the menu CSV Gherkin scenarios (Cucumber).
+- `npm run test:unit` — the Node tests (`tests/*.test.mjs`): menu item removal, restaurant menu removal and table billing.
 
 The CSV scenarios use Cucumber and run on Node.js 22, 24, or 26 and newer. The scenarios and JavaScript step definitions live together in [`tests/`](tests/).
 
@@ -31,14 +35,14 @@ The CSV scenarios use Cucumber and run on Node.js 22, 24, or 26 and newer. The s
 | `/restaurants` | Searchable restaurant table, add-restaurant modal | `GET /restaurants`, `POST /restaurants` |
 | `/restaurants/:id` | Restaurant profile, assigned menus, assign / create-and-assign menu | `GET /restaurants/{id}`, `GET /restaurants/{id}/menus`, `POST /menus`, `POST /restaurants/{id}/menus/{menu_id}` |
 | `/restaurants/:id/tables` | Table grid for a restaurant, with occupied tables and unpaid checkouts | `GET /restaurants/{id}/tables/orders/current` |
-| `/restaurants/:id/tables/:table` | Draft and manage a table order, transfer or abandon it, finalize its bill, and record payment | [Dine-in order and billing APIs](../features/orders.md#fastapi-endpoints) |
+| `/restaurants/:id/tables/:table` | Draft and manage a table order, transfer or abandon it, finalize its bill, and record payment. Items come from every menu served at the restaurant, as that restaurant sells them; with several menus, each category shows its menu name and a menu filter appears. Out-of-stock items are labelled and cannot be added; staff can mark items out of stock and back in stock here | `GET /restaurants/{id}/menu-items`, `PUT /restaurants/{id}/menu-items/{item_id}/status`, [dine-in order and billing APIs](../features/orders.md#fastapi-endpoints) |
 | `/restaurants/:id/takeaway` | Start a takeaway order or find either order type by invoice number at this location | [Order APIs](../features/orders.md#fastapi-endpoints) |
 | `/restaurants/:id/takeaway/:orderId` | Edit items and customer details, apply a promo code, abandon the order, finalize its bill, and record payment | [Order and billing APIs](../features/orders.md#fastapi-endpoints) |
 | `/menus` | Menu catalog with item count, brand and where each menu is served | `GET /restaurants/{id}/menus`, `GET /menus/{id}`, `POST /menus` |
-| `/menus/:id` | Menu items grouped by category; add / edit items with portion prices; CSV import & export | `GET /menus/{id}`, `POST /menus/{id}/items`, `PATCH /menu-items/{id}`, `POST /menus/{id}/items/batch` |
+| `/menus/:id` | Menu items grouped by category; add / edit items with portion prices; CSV import & export. The **Show** dropdown has *Default menu* (the menu as uploaded, chosen when you come from the Menus tab) and each restaurant serving the menu (chosen when you come from that restaurant). On the default menu, **Add item**, **Edit** and **Remove** ask where to apply: all restaurants, or the restaurants you tick plus *Default menu (template only)*. At a restaurant, **Edit** and **Remove** apply to that restaurant only and ask nothing; Edit there can add portions sold only at that restaurant (the default menu's portions stay fixed); **Add item** still asks, starting with that restaurant. For all restaurants, Add and Edit show a table of each restaurant's prices to set in the same save, and Remove lists what each charges. Ticking the default menu in Edit changes the menu while unticked restaurants keep what they sell; in Remove it takes the item off the default menu (listed as *Off the default menu*, with *Put back on default menu*) while restaurants that have it keep selling it. New items always go on the default menu. At a restaurant each item has an Available / Out of stock / Discontinued state, and items discontinued there move to the *Discontinued items* list at the end with *Make available* | `GET /menus/{id}`, `POST /menus/{id}/items`, `PATCH /menu-items/{id}`, `POST /menus/{id}/items/batch`, `GET /restaurants/{id}/menu-items`, `PUT /menu-items/{id}/restaurants`, `PUT /menu-items/{id}/restaurants/status`, `PUT /restaurants/{id}/menu-items/{item_id}/status` |
 | `/staff` | Users, roles and restaurant allocation (admin) | `GET /users`, `POST /users`, `PATCH /users/{id}` |
 
-Signed-out visitors see the sign-in page. Captains can access tables and billing at their allocated restaurants. Restaurant, menu, and staff administration use the admin role.
+Signed-out visitors see the sign-in page. Captains can access tables and billing at their allocated restaurants, and can mark items out of stock and back in stock there. Restaurant, menu, and staff administration use the admin role.
 
 Validation errors from FastAPI (422) are shown next to the matching form field.
 
@@ -60,7 +64,8 @@ Paneer Tikka,Starters,Char-grilled cottage cheese with mint chutney,,,180.00,320
 - Include only the items you want to add or update. Items left out of the file stay on the menu.
 - The preview shows changes to matched items under **Update**. It labels matching rows with no differences **No change** and leaves them out of the save. `40` and `40.00` count as the same price.
 - Use one row per name and category. If multiple saved items share that pair, the preview flags the row so it can be resolved before saving.
-- **Export CSV** downloads the menu's current items in the same format, so the easiest bulk edit is: export → edit in Excel / Google Sheets → import.
+- **Export CSV** downloads the menu's current items in the same format, so the easiest bulk edit is: export → edit in Excel / Google Sheets → import. When restaurants serve the menu, it opens a list: *Default menu* exports the menu as uploaded, and a restaurant exports the items it sells with its own names and prices.
+- **Import CSV** asks where the rows apply: *All restaurants on this menu* (the menu and every restaurant change; restaurants' own changes to the edited details are replaced), or *Only the restaurants I choose*, with *Default menu (template only)* and each restaurant to tick. Chosen restaurants get the rows' values and new items are sold only there. Ticking only *Default menu* changes the menu while every restaurant keeps selling items as before, and new items start discontinued everywhere. Rows match items by the menu's names and by the chosen restaurants' own names.
 - Rows are checked in the browser first; rows with errors can be fixed in the preview table (name, category and prices), and any still showing an error are skipped. Fixes apply to the import only; the CSV file itself is not changed. The new and changed rows are then sent in **one request** to `POST /menus/{id}/items/batch`, which saves them in a single transaction: if the server rejects any row, nothing is saved, and the rejected rows are marked and can be fixed and sent again. Up to 1000 rows per import.
 
 ## Code layout

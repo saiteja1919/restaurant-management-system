@@ -11,12 +11,12 @@ import { FeaturedIcon } from "@/components/foundations/featured-icon/featured-ic
 import { PageHeader } from "@/components/layout/page-header";
 import { CreateMenuModal } from "@/components/menus/create-menu-modal";
 import { TemplateModal } from "@/components/menus/template-builder";
-import { loadCatalog } from "@/lib/menu-catalog";
+import { loadCatalogWithItemCounts } from "@/lib/menu-catalog";
 import { useAsync } from "@/lib/use-async";
 
 export const Menus = () => {
     const navigate = useNavigate();
-    const { data, error, isLoading, reload } = useAsync(loadCatalog);
+    const { data, error, isLoading, reload } = useAsync(loadCatalogWithItemCounts);
     const [query, setQuery] = useState("");
     const [isCreating, setIsCreating] = useState(false);
     const [isTemplateOpen, setIsTemplateOpen] = useState(false);
@@ -103,7 +103,9 @@ export const Menus = () => {
                                             <FeaturedIcon icon={BookOpen01} color="brand" theme="light" size="md" />
                                             <div>
                                                 <p className="text-sm font-semibold text-primary">{menu.name}</p>
-                                                <p className="text-sm text-tertiary">{menu.brand ? <span className="md:hidden">{menu.brand} · </span> : null}#{menu.id}</p>
+                                                <p className="text-sm text-tertiary">
+                                                    {menu.brand ? <span className="md:hidden">{menu.brand} · </span> : null}#{menu.id}
+                                                </p>
                                             </div>
                                         </div>
                                     </Table.Cell>
@@ -129,7 +131,11 @@ export const Menus = () => {
                                         ) : (
                                             <div className="flex min-w-40 flex-wrap gap-1.5 md:min-w-56">
                                                 {menu.restaurants.map((r) => (
-                                                    <Link key={r.id} to={`/restaurants/${r.id}`} className="rounded-md outline-focus-ring focus-visible:outline-2">
+                                                    <Link
+                                                        key={r.id}
+                                                        to={`/restaurants/${r.id}`}
+                                                        className="rounded-md outline-focus-ring focus-visible:outline-2"
+                                                    >
                                                         <Badge color="gray" size="sm">
                                                             {r.name}
                                                         </Badge>

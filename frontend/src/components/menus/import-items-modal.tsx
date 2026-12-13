@@ -9,36 +9,76 @@ import { CloseButton } from "@/components/base/buttons/close-button";
 import { Input } from "@/components/base/input/input";
 import { InlineError } from "@/components/feedback/error-banner";
 import { FeaturedIcon } from "@/components/foundations/featured-icon/featured-icon";
+import { RestaurantScope, type Scope, initialScope, isScopeEmpty } from "@/components/menus/restaurant-scope";
 import { TemplateBuilder } from "@/components/menus/template-builder";
 import { ApiError, MAX_BATCH_ITEMS, type MenuItem, api } from "@/lib/api";
 import { formatRupees, plural } from "@/lib/format";
-import { type CsvRow, type CsvValues, type ItemChange, type RowError, checkRows, parseMenuItemsCsv, rowAction, sortByAction, validatePrices } from "@/lib/menu-items-csv";
+import {
+    type CsvRow,
+    type CsvValues,
+    type ItemChange,
+    type RowError,
+    checkRows,
+    parseMenuItemsCsv,
+    rowAction,
+    sortByAction,
+    validatePrices,
+} from "@/lib/menu-items-csv";
 import { cx } from "@/utils/cx";
 
 interface ImportItemsModalProps {
     isOpen: boolean;
     onOpenChange: (isOpen: boolean) => void;
     menu: { id: number; name: string };
+    /** The default menu's items. */
     items: MenuItem[];
+    /** Restaurants serving the menu. With none, rows change the menu only. */
+    restaurants?: { id: number; name: string }[];
+    /** The restaurant being viewed: chosen at the start. */
+    restaurantId?: number;
     onImported: () => void;
 }
 
 type Stage = "pick" | "preview" | "importing" | "finished";
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const slug = (s: string) =>
+    s
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
 
 const ActionBadge = ({ row }: { row: CsvRow }) => {
     switch (rowAction(row)) {
         case "update":
-            return <Badge color="blue" size="sm">Update</Badge>;
+            return (
+                <Badge color="blue" size="sm">
+                    Update
+                </Badge>
+            );
         case "new":
-            return <Badge color="success" size="sm">New</Badge>;
+            return (
+                <Badge color="success" size="sm">
+                    New
+                </Badge>
+            );
         case "error":
-            return <Badge color="error" size="sm">Error</Badge>;
+            return (
+                <Badge color="error" size="sm">
+                    Error
+                </Badge>
+            );
         case "duplicate":
-            return <Badge color="warning" size="sm">Duplicate</Badge>;
+            return (
+                <Badge color="warning" size="sm">
+                    Duplicate
+                </Badge>
+            );
         case "unchanged":
-            return <Badge color="gray" size="sm">No change</Badge>;
+            return (
+                <Badge color="gray" size="sm">
+                    No change
+                </Badge>
+            );
     }
 };
 
@@ -108,7 +148,7 @@ const EditableCells = memo(({ row: { line, values, duplicate }, errors, onEdit }
                 <div className="flex flex-col gap-1.5">
                     {values.prices.map(({ label, amount }, index) => (
                         <div key={index} className="flex items-center gap-2">
-                            <span className="w-20 shrink-0 text-tertiary wrap-anywhere">{label === "standard" ? "Price" : label}</span>
+                            <span className="w-20 shrink-0 wrap-anywhere text-tertiary">{label === "standard" ? "Price" : label}</span>
                             <Input
                                 size="sm"
                                 aria-label={`Row ${line} ${label} price in rupees`}
@@ -116,7 +156,9 @@ const EditableCells = memo(({ row: { line, values, duplicate }, errors, onEdit }
                                 inputMode="decimal"
                                 value={amount}
                                 onChange={(next) => onChange({ prices: values.prices.map((p, i) => (i === index ? { ...p, amount: next } : p)) })}
-                                isInvalid={on("price").length > 0 && (hasNoPrice || (amount.trim() !== "" && validatePrices([[label, amount]]).errors.length > 0))}
+                                isInvalid={
+                                    on("price").length > 0 && (hasNoPrice || (amount.trim() !== "" && validatePrices([[label, amount]]).errors.length > 0))
+                                }
                             />
                         </div>
                     ))}
@@ -129,8 +171,30 @@ const EditableCells = memo(({ row: { line, values, duplicate }, errors, onEdit }
 
 EditableCells.displayName = "EditableCells";
 
-export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported }: ImportItemsModalProps) => {
+/** What importing does for each choice of where the rows apply. */
+function scopeSummary(scope: Scope, restaurants: { id: number; name: string }[]): string {
+    if (scope.all) return "Rows change the default menu and every restaurant on it. New items are sold at every restaurant.";
+    const names = restaurants
+        .filter((r) => scope.ids.includes(r.id))
+        .map((r) => r.name)
+        .join(", ");
+    if (!names && !scope.includeDefault) return "";
+    if (!names)
+        return "Rows change only the default menu. Every restaurant keeps selling items as it does now, and new items are added as discontinued at every restaurant.";
+    if (scope.includeDefault)
+        return `Rows change the default menu and ${names}. The other restaurants keep selling items as they do now. New items are sold only at ${names}.`;
+    return `Rows change the items only at ${names}; the default menu stays as it is, and portions must be ones the menu already has. New items are added to the menu and sold only at ${names}.`;
+}
+
+export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, restaurants = [], restaurantId, onImported }: ImportItemsModalProps) => {
     const [stage, setStage] = useState<Stage>("pick");
+    const [scope, setScope] = useState<Scope>(initialScope());
+    /** With one restaurant chosen on its own, the preview compares rows with that restaurant's version. */
+    const single = !scope.all && !scope.includeDefault && scope.ids.length === 1 ? scope.ids[0] : undefined;
+    const chosenIds = useMemo(() => (scope.all ? [] : scope.ids), [scope]);
+    /** Each chosen restaurant's version of the menu's items, so a row with a restaurant's own name still matches its item. */
+    const [versions, setVersions] = useState<Record<number, MenuItem[]>>({});
+    const [restaurantError, setRestaurantError] = useState<string>();
     const [fileName, setFileName] = useState("");
     const [values, setValues] = useState<CsvValues[]>([]);
     /** The menu when the file was opened. `items` reloads after the import and would then match every row. */
@@ -153,6 +217,9 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
     useEffect(() => {
         if (isOpen) {
             setStage("pick");
+            setScope(restaurants.length ? initialScope(restaurantId) : initialScope());
+            setVersions({});
+            setRestaurantError(undefined);
             setFileName("");
             setValues([]);
             setIsEdited(false);
@@ -163,9 +230,39 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
         }
     }, [isOpen]);
 
+    // Loaded once per restaurant while the dialog is open, so they stay as they were before the import, like `baseline`.
+    useEffect(() => {
+        const missing = chosenIds.filter((id) => !(id in versions));
+        if (!isOpen || missing.length === 0) return;
+        let isCurrent = true;
+        Promise.all(missing.map((id) => api.listRestaurantMenuItems(id, true))).then(
+            (lists) => {
+                if (!isCurrent) return;
+                setRestaurantError(undefined);
+                setVersions((all) => ({ ...all, ...Object.fromEntries(missing.map((id, i) => [id, lists[i].filter((item) => item.menu_id === menu.id)])) }));
+            },
+            (error: Error) => isCurrent && setRestaurantError(error.message),
+        );
+        return () => {
+            isCurrent = false;
+        };
+    }, [isOpen, chosenIds, versions, menu.id]);
+    const isLoadingRestaurant = chosenIds.some((id) => !(id in versions)) && !restaurantError;
+    // Rows match the default menu's items and the chosen restaurants' versions. For a row's changes, the later entry for an id wins.
+    const matchWith = useMemo(() => {
+        const theirs = chosenIds.flatMap((id) => versions[id] ?? []);
+        return single !== undefined ? [...baseline, ...theirs] : [...theirs, ...baseline];
+    }, [baseline, chosenIds, versions, single]);
+    /** Every chosen restaurant's version, and the default menu when it is changed too: a row differing from any of them is saved. */
+    const otherVersions = useMemo(
+        () => [...chosenIds.map((id) => versions[id] ?? []), ...(scope.all || scope.includeDefault ? [baseline] : [])],
+        [chosenIds, versions, scope, baseline],
+    );
+    const singleName = restaurants.find((r) => r.id === single)?.name;
+
     const rows = useMemo(
-        () => checkRows(values, baseline).map((r) => (skippedLines.has(r.line) ? { ...r, duplicate: "Already on this menu" } : r)),
-        [values, baseline, skippedLines],
+        () => checkRows(values, matchWith, otherVersions).map((r) => (skippedLines.has(r.line) ? { ...r, duplicate: "Already on this menu" } : r)),
+        [values, matchWith, otherVersions, skippedLines],
     );
     const displayRows = useMemo(() => {
         if (stage === "finished") return sortByAction(rows);
@@ -186,7 +283,8 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
         if (!file) return;
         setFileName(file.name);
         const parsed = parseMenuItemsCsv(await file.text());
-        const checked = checkRows(parsed.rows, items);
+        const theirs = chosenIds.flatMap((id) => versions[id] ?? []);
+        const checked = checkRows(parsed.rows, single !== undefined ? [...items, ...theirs] : [...theirs, ...items]);
         setValues(parsed.rows);
         setBaseline(items);
         setOrder(sortByAction(checked).map((r) => r.line));
@@ -219,7 +317,8 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
         // One request: the API saves every row in a single transaction, or none of them.
         try {
             const entries = validRows.map((r) => (r.id === null ? r.item : { id: r.id, ...r.item }));
-            const result = await api.saveMenuItems(menu.id, entries);
+            const only = restaurants.length && !scope.all ? { restaurant_ids: scope.ids, update_default: !!scope.includeDefault } : undefined;
+            const result = await api.saveMenuItems(menu.id, entries, only);
             setSkippedLines(new Set(result.skipped.map((index) => validRows[index].line)));
             setSummary({ created: result.created, updated: result.updated });
             setStage("finished");
@@ -235,6 +334,8 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
                 const name = field[0];
                 if (name === "id") {
                     (failed[row.line] ??= []).push({ field: "item", message: "The matched item could not be updated. Refresh the menu and try again." });
+                } else if (name === "prices") {
+                    (failed[row.line] ??= []).push({ field: "price", message });
                 } else if (name === "name" || name === "category") {
                     (failed[row.line] ??= []).push({ field: name, message });
                 } else {
@@ -270,12 +371,32 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
                                 <AriaHeading slot="title" className="text-md font-semibold text-primary">
                                     Import items into {menu.name}
                                 </AriaHeading>
-                                <p className="text-sm text-tertiary">Add new items or update existing ones in bulk from a CSV file (Excel / Google Sheets → Save as CSV).</p>
+                                <p className="text-sm text-tertiary">
+                                    Add new items or update existing ones in bulk from a CSV file (Excel / Google Sheets → Save as CSV).
+                                </p>
                             </div>
                             {!isBusy && <CloseButton onPress={() => onOpenChange(false)} className="absolute top-3 right-3" />}
                         </div>
 
                         <div className="flex flex-col gap-4 px-4 pt-5 sm:px-6">
+                            {restaurants.length > 0 && (stage === "pick" || stage === "preview") && (
+                                <div className="flex flex-col gap-2">
+                                    <p className="text-sm font-medium text-secondary">Apply the rows to</p>
+                                    <RestaurantScope
+                                        label="Apply the rows to"
+                                        allLabel="All restaurants on this menu"
+                                        restaurants={restaurants}
+                                        value={scope}
+                                        onChange={setScope}
+                                        withDefault
+                                    />
+                                    <p className="text-sm text-tertiary">
+                                        {scopeSummary(scope, restaurants)}
+                                        {singleName ? ` Changes are shown against ${singleName}'s items.` : ""}
+                                    </p>
+                                    {restaurantError && <InlineError message={`Could not load the chosen restaurants' items: ${restaurantError}`} />}
+                                </div>
+                            )}
                             {stage === "pick" && (
                                 <>
                                     <FileUploadDropZone
@@ -292,18 +413,22 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
                                     <div className="flex flex-col gap-3 rounded-xl bg-secondary p-4 ring-1 ring-secondary">
                                         <div>
                                             <p className="text-sm font-semibold text-secondary">Need a file to start from?</p>
-                                            <p className="text-sm text-tertiary">Choose your portion sizes and download a template, or export this menu to edit existing items.</p>
+                                            <p className="text-sm text-tertiary">
+                                                Choose your portion sizes and download a template, or export this menu to edit existing items.
+                                            </p>
                                         </div>
                                         <TemplateBuilder items={items} menuId={menu.id} />
                                         <ul className="list-disc space-y-1 pl-5 text-sm text-tertiary">
                                             <li>
                                                 Include <code className="text-secondary">name</code>, <code className="text-secondary">category</code> and a{" "}
-                                                <code className="text-secondary">price:&lt;portion&gt;</code> column for each portion, such as <code className="text-secondary">price:Half</code>.
+                                                <code className="text-secondary">price:&lt;portion&gt;</code> column for each portion, such as{" "}
+                                                <code className="text-secondary">price:Half</code>.
                                             </li>
+                                            <li>A matching name and category updates the existing item. A new combination adds an item.</li>
                                             <li>
-                                                A matching name and category updates the existing item. A new combination adds an item.
+                                                Prices are rupees with up to 2 decimals (99.50). Leave a price cell empty if the item doesn't come in that
+                                                portion.
                                             </li>
-                                            <li>Prices are rupees with up to 2 decimals (99.50). Leave a price cell empty if the item doesn't come in that portion.</li>
                                             <li>When updating, the row's prices replace all of the item's existing portion prices.</li>
                                         </ul>
                                     </div>
@@ -316,11 +441,31 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
                                         <FileDownload02 className="size-5 text-fg-quaternary" aria-hidden="true" />
                                         <span className="text-sm font-semibold text-secondary">{fileName}</span>
                                         <span className="text-sm text-tertiary">·</span>
-                                        {newCount > 0 && <Badge color="success" size="sm">{plural(newCount, "new item")}</Badge>}
-                                        {updateCount > 0 && <Badge color="blue" size="sm">{plural(updateCount, "update")}</Badge>}
-                                        {duplicateRows > 0 && <Badge color="warning" size="sm">{plural(duplicateRows, "duplicate")} skipped</Badge>}
-                                        {invalidRows > 0 && <Badge color="error" size="sm">{plural(invalidRows, "row")} with errors</Badge>}
-                                        {unchangedRows > 0 && <Badge color="gray" size="sm">{unchangedRows} unchanged</Badge>}
+                                        {newCount > 0 && (
+                                            <Badge color="success" size="sm">
+                                                {plural(newCount, "new item")}
+                                            </Badge>
+                                        )}
+                                        {updateCount > 0 && (
+                                            <Badge color="blue" size="sm">
+                                                {plural(updateCount, "update")}
+                                            </Badge>
+                                        )}
+                                        {duplicateRows > 0 && (
+                                            <Badge color="warning" size="sm">
+                                                {plural(duplicateRows, "duplicate")} skipped
+                                            </Badge>
+                                        )}
+                                        {invalidRows > 0 && (
+                                            <Badge color="error" size="sm">
+                                                {plural(invalidRows, "row")} with errors
+                                            </Badge>
+                                        )}
+                                        {unchangedRows > 0 && (
+                                            <Badge color="gray" size="sm">
+                                                {unchangedRows} unchanged
+                                            </Badge>
+                                        )}
                                     </div>
 
                                     {(stage === "finished" || (stage === "preview" && importError)) && (
@@ -330,7 +475,11 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
                                                 importError ? "bg-error-primary text-error-primary" : "bg-success-primary text-success-primary",
                                             )}
                                         >
-                                            {importError ? <AlertCircle className="mt-0.5 size-4 shrink-0" /> : <CheckCircle className="mt-0.5 size-4 shrink-0" />}
+                                            {importError ? (
+                                                <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                                            ) : (
+                                                <CheckCircle className="mt-0.5 size-4 shrink-0" />
+                                            )}
                                             <span>
                                                 {importError ??
                                                     `Saved ${
@@ -341,7 +490,9 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
                                                             .filter(Boolean)
                                                             .join(" and ") || "no new items"
                                                     }.${duplicateRows ? ` ${plural(duplicateRows, "duplicate")} skipped.` : ""}${
-                                                        invalidRows ? ` ${plural(invalidRows, "row")} with errors ${invalidRows === 1 ? "was" : "were"} skipped.` : ""
+                                                        invalidRows
+                                                            ? ` ${plural(invalidRows, "row")} with errors ${invalidRows === 1 ? "was" : "were"} skipped.`
+                                                            : ""
                                                     }`}
                                             </span>
                                         </div>
@@ -349,7 +500,8 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
                                     {stage === "preview" && problemRows > 0 && (
                                         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                                             <p className="text-sm text-secondary">
-                                                {plural(problemRows, "row")} {problemRows === 1 ? "needs" : "need"} fixing. You can fill in the values in the table below.
+                                                {plural(problemRows, "row")} {problemRows === 1 ? "needs" : "need"} fixing. You can fill in the values in the
+                                                table below.
                                             </p>
                                             <Button color="link-color" size="sm" onClick={showFirstError}>
                                                 Go to first error
@@ -357,7 +509,9 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
                                         </div>
                                     )}
                                     {stage === "preview" && tooMany && (
-                                        <InlineError message={`A single import can save at most ${MAX_BATCH_ITEMS} rows. Split the file and import each part.`} />
+                                        <InlineError
+                                            message={`A single import can save at most ${MAX_BATCH_ITEMS} rows. Split the file and import each part.`}
+                                        />
                                     )}
 
                                     <div className="max-h-[45vh] overflow-auto rounded-xl ring-1 ring-secondary">
@@ -374,7 +528,11 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
                                                 {displayRows.map((r) => {
                                                     const problems = [...r.errors, ...(failures[r.line] ?? [])];
                                                     return (
-                                                        <tr key={r.line} data-invalid-row={problems.length > 0 || undefined} className={cx("align-top", problems.length > 0 && "bg-error-primary/40")}>
+                                                        <tr
+                                                            key={r.line}
+                                                            data-invalid-row={problems.length > 0 || undefined}
+                                                            className={cx("align-top", problems.length > 0 && "bg-error-primary/40")}
+                                                        >
                                                             <td className="px-3 py-2.5 text-tertiary tabular-nums">{r.line}</td>
                                                             <td className="px-3 py-2.5">
                                                                 <ActionBadge row={r} />
@@ -398,7 +556,11 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
                                                                             </ul>
                                                                         ) : (
                                                                             Object.entries(r.item.prices)
-                                                                                .map(([label, amount]) => (label === "standard" ? formatRupees(amount) : `${label} ${formatRupees(amount)}`))
+                                                                                .map(([label, amount]) =>
+                                                                                    label === "standard"
+                                                                                        ? formatRupees(amount)
+                                                                                        : `${label} ${formatRupees(amount)}`,
+                                                                                )
                                                                                 .join(" · ") || "—"
                                                                         )}
                                                                     </td>
@@ -415,7 +577,9 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
                                             {validRows.length === 0 && problemRows === 0 ? "There is nothing to import from this file. " : ""}
                                             {unchangedRows > 0 ? "Unchanged rows are left as they are. " : ""}
                                             {invalidRows > 0 ? "Rows still showing an error are skipped. " : ""}
-                                            {validRows.length > 0 ? "New and updated rows are saved together: if the server rejects any of them, none are saved." : ""}
+                                            {validRows.length > 0
+                                                ? "New and updated rows are saved together: if the server rejects any of them, none are saved."
+                                                : ""}
                                         </p>
                                     )}
                                 </>
@@ -429,7 +593,12 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
                                     <Button color="secondary" size="lg" onClick={() => setStage("pick")}>
                                         Choose another file
                                     </Button>
-                                    <Button size="lg" iconLeading={Upload01} isDisabled={validRows.length === 0 || tooMany} onClick={() => void runImport()}>
+                                    <Button
+                                        size="lg"
+                                        iconLeading={Upload01}
+                                        isDisabled={validRows.length === 0 || tooMany || isScopeEmpty(scope) || isLoadingRestaurant || !!restaurantError}
+                                        onClick={() => void runImport()}
+                                    >
                                         Import {plural(validRows.length, "row")}
                                     </Button>
                                 </>
@@ -452,4 +621,5 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, onImported
     );
 };
 
-export const exportFileName = (menuName: string) => `${slug(menuName) || "menu"}-items.csv`;
+export const exportFileName = (menuName: string, restaurantName?: string) =>
+    `${[slug(menuName) || "menu", restaurantName && slug(restaurantName)].filter(Boolean).join("-")}-items.csv`;

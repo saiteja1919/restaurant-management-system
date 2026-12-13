@@ -11,7 +11,7 @@ test("offers removal for active menu items and restoration for discontinued item
         id: 7,
         name: "Lunch",
         items: [
-            { id: 42, menu_id: 7, name: "Masala Chai", category: "Beverages", prices: { standard: "40.00" }, is_discontinued: false },
+            { id: 42, menu_id: 7, name: "Masala Chai", category: "Beverages", prices: { standard: "40.00" }, is_discontinued: false, in_default: true },
             {
                 id: 43,
                 menu_id: 7,
@@ -33,7 +33,8 @@ test("offers removal for active menu items and restoration for discontinued item
             enforce: "pre",
             transform(_source, id) {
                 if (id.endsWith("/src/lib/use-async.ts")) {
-                    return `export const useAsync = () => ({ data: ${JSON.stringify(menu)} });`;
+                    // Only the menu itself has data; the restaurant price lookups stay empty.
+                    return `export const useAsync = (load) => ({ data: String(load).includes("getMenu") ? ${JSON.stringify(menu)} : undefined, reload: async () => {} });`;
                 }
             },
         }],
