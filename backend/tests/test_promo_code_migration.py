@@ -15,7 +15,7 @@ def test_existing_flat_promo_survives_repeated_startup_migration(tmp_path, monke
         for _ in range(2):
             with TestClient(app), engine.connect() as connection:
                 assert connection.exec_driver_sql(
-                    "SELECT code, discount_paise, percentage, minimum_bill_paise, restaurant_id FROM promo_codes"
-                ).all() == [("SAVE50", 5000, None, 0, None)]
+                    "SELECT code, discount_paise, percentage, minimum_bill_paise, restaurant_id, description FROM promo_codes"
+                ).all() == [("SAVE50", 5000, None, 0, None, None)]
     finally:
         engine.dispose()

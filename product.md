@@ -12,12 +12,13 @@ Takeaway and dine-in ordering, checkout, and payment recording are available in 
 | [Menu setup and restaurant assignment](features/menus.md) | Backend and frontend implemented |
 | [Menu items and portion prices](features/menus.md) | Backend and frontend support item creation, editing, discontinuation, and restoration. |
 | [Menu item CSV import and export](frontend/README.md#bulk-menu-items-csv) | Frontend supports CSV import and export. The backend saves imported items in a single batch. |
-| [Takeaway orders](features/orders.md) | Backend and frontend support order entry, optional customer details, invoice lookup, item and customer detail edits, abandonment with a reason, checkout, and payment. |
-| [Dine-in orders](features/orders.md) | Backend and frontend support order entry by table, occupied table lookup, transfers, batch item additions, checkout, and payment recording. |
+| [Takeaway orders](features/orders.md#takeaway-screen) | Staff can start and edit orders with optional customer details, look up invoices, and reopen in-progress or awaiting-payment orders from the location's pending list. |
+| [Dine-in orders](features/orders.md#dine-in-tables) | Staff can take orders by table, see running subtotals on occupied tables, and transfer in-progress orders within the same location. Unpaid bills keep their tables occupied. |
+| [Order editing](features/orders.md#order-summary) | Staff can save items in batches and manage individual saved entries from grouped summary rows. Abandonment records the reason, staff member, and time. |
 | [Order history](features/orders.md#orders-view) | Backend and frontend list accessible orders across locations, with type and status filters and links to saved orders. Dine-in and takeaway orders share a per-location invoice sequence. |
-| [Checkout](features/checkout-and-payment.md) | Backend and frontend finalize takeaway and dine-in bills, record checkout attribution, and settle zero balances automatically. |
-| [Payment recording](features/checkout-and-payment.md) | Backend and frontend record single-method or split card, UPI, and cash payments for finalized bills. |
-| [Promo codes](features/promo-codes.md) | Admins can create global or restaurant-specific flat and capped percentage discounts. Staff can apply one eligible code per in-progress order. Checkout locks the code and discount. |
+| [Checkout](features/checkout-and-payment.md#bill-finalization-for-takeaway-and-dine-in) | Checkout locks the bill and records the time and staff member. Admins can see who checked out the order. Zero-balance bills settle automatically. |
+| [Payment recording](features/checkout-and-payment.md#payment-recording-for-takeaway-and-dine-in) | Staff can record the full balance against one, two, or three of card, UPI, and cash. Receipts show the amount recorded for each method. |
+| [Promo codes](features/promo-codes.md) | Admins create global or restaurant-specific codes from the dashboard or scoped codes from a restaurant detail page. Flat discounts have an optional minimum bill, and percentage discounts have a minimum and cap. Staff can select one code from a dropdown with descriptions and conditions. The bill flags a selected code as inactive when the subtotal falls below its minimum. |
 | [Meal subscriptions](features/subscriptions.md) | Planned. Monthly billing and payment. |
 | [Expenses](features/expenses.md) | Planned. Can be developed independently of checkout. |
 

@@ -58,6 +58,14 @@ Feature: Manage promo codes in the restaurant frontend
         {"code": "CENTRAL50", "discount": "50.00", "restaurant_id": 7}
         """
 
+    Scenario: Send an admin-entered promo description
+      Given I am signed in as an admin creating flat code "LUNCH50" for a "50.00" discount
+      When I enter "Lunch special" as the description and submit the form
+      Then the form sends a POST request to "/promo-codes" with this body:
+        """
+        {"code": "LUNCH50", "discount": "50.00", "description": "Lunch special"}
+        """
+
     Scenario: Require a nonblank promo code
       Given I am signed in as an admin
       And I have opened the creation form and entered valid discount details
@@ -119,6 +127,28 @@ Feature: Manage promo codes in the restaurant frontend
       Then I do not see an action to create a promo code
 
   Rule: Apply promo codes from the order screen
+
+    Scenario: Pick an eligible promo from a dropdown that shows descriptions and conditions
+      Given I am a captain viewing in-progress order 42
+      And the promo suggestions API returns these options:
+        | code      | description   | conditions                           | eligible |
+        | LUNCH50   | Lunch special | ₹50 off on bills of ₹200 or more     | yes      |
+        | CENTRAL10 |               | 10% off from ₹300, maximum ₹50 off   | no       |
+      When I open the bill's promo form
+      Then the dropdown shows each code with its description and conditions
+      And "CENTRAL10" is disabled
+      When I select "LUNCH50" and save
+      Then the form sends a PUT request to "/orders/42/promo-code" with this body:
+        """
+        {"code": "LUNCH50"}
+        """
+
+    Scenario: Show when a selected promo becomes inactive after editing the bill
+      Given I am a captain viewing an in-progress bill with "LUNCH50" selected
+      When I reduce the subtotal to ₹150.00
+      And the API returns ₹150.00 due and reports that "LUNCH50" requires a minimum bill of ₹200.00
+      Then the bill shows "LUNCH50" as inactive with the reason from the API
+      And the amount due shown is ₹150.00
 
     Scenario Outline: Send only the entered promo code when editing a bill
       Given I am a captain viewing in-progress <order type> order 42

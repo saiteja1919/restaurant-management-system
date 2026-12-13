@@ -63,6 +63,7 @@ from orders import (
     OrderTableTransfer,
     OrderType,
     PromoCodeInput,
+    PromoCodeSuggestion,
     TableOrderSummary,
     migrate_checkout_attribution,
     migrate_abandonment_attribution,
@@ -550,6 +551,11 @@ def abandon_order(order_id: int, abandonment: OrderAbandonment, repository: Orde
 @app.post("/orders/{order_id}/checkout", dependencies=[Depends(require_order_access)])
 def checkout_order(order_id: int, checkout: OrderCheckoutInput, repository: Orders, user: CurrentUser) -> OrderBill:
     return repository.checkout_order(order_id, checkout.order_total, checkout.amount_due, user_id=user.id)
+
+
+@app.get("/orders/{order_id}/promo-codes", dependencies=[Depends(require_order_access)], response_model_exclude_none=True)
+def list_order_promo_suggestions(order_id: int, repository: Orders) -> list[PromoCodeSuggestion]:
+    return repository.list_order_promo_suggestions(order_id)
 
 
 @app.put("/orders/{order_id}/promo-code", dependencies=[Depends(require_order_access)])

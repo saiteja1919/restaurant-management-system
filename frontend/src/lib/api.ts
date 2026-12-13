@@ -148,10 +148,18 @@ export interface PaymentInput {
     amount: string;
 }
 
-export type PromoCode = { code: string; restaurant_id?: number } & (
+export type PromoCode = { code: string; restaurant_id?: number; description?: string } & (
     | { discount: string; minimum_bill?: string }
     | { type: "percentage"; percentage: string; minimum_bill: string; maximum_discount: string }
 );
+
+export type PromoCodeSuggestion = {
+    code: string;
+    description?: string;
+    minimum_bill: string;
+    eligible: boolean;
+    ineligibility_reason?: string;
+} & ({ discount: string } | { percentage: string; maximum_discount: string });
 
 interface Payment extends PaymentInput {
     order_id: number;
@@ -172,6 +180,7 @@ interface FinalizedBill {
 }
 
 export interface OrderBilling extends FinalizedBill, CheckoutAttribution {
+    promo_ineligibility_reason?: string;
     abandoned_at: string | null;
     abandoned_by?: string;
     status: OrderStatus;
@@ -334,6 +343,7 @@ export const api = {
     removeOrderItem: (orderId: number, lineId: number, comment: string | null) =>
         request<void>(`/orders/${orderId}/items/${lineId}/remove`, { method: "POST", body: JSON.stringify({ comment }) }),
     createPromoCode: (promo: PromoCode) => request<PromoCode>("/promo-codes", { method: "POST", body: JSON.stringify(promo) }),
+    listOrderPromoSuggestions: (orderId: number) => request<PromoCodeSuggestion[]>(`/orders/${orderId}/promo-codes`),
     setOrderPromo: (orderId: number, code: string | null) =>
         request<unknown>(`/orders/${orderId}/promo-code`, { method: "PUT", body: JSON.stringify({ code }) }),
     transferTableOrder: (orderId: number, table_number: number) =>

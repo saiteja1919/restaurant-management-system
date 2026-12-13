@@ -174,6 +174,7 @@ class _PromoCodeInput(BaseModel):
 
     code: _NonblankText
     restaurant_id: _PositiveInteger | None = None
+    description: _OptionalText = None
 
 
 class FlatPromoCodeInput(_PromoCodeInput):
@@ -327,6 +328,17 @@ class BillAmounts(BaseModel):
     amount_due: str
 
 
+class PromoCodeSuggestion(BaseModel):
+    code: str
+    description: str | None
+    minimum_bill: str
+    eligible: bool
+    ineligibility_reason: str | None = None
+    discount: str | None = None
+    percentage: str | None = None
+    maximum_discount: str | None = None
+
+
 class OrderPayment(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -348,6 +360,7 @@ class OrderBilling(CheckoutDetails):
     status: OrderStatus
     total: str
     promo_code: str | None
+    promo_ineligibility_reason: str | None = None
     discount: str
     amount_due: str
     settled: bool
@@ -418,6 +431,7 @@ class _PromoCodeRow(Base):
     percentage: Mapped[str | None]
     minimum_bill_paise: Mapped[int] = mapped_column(BigInteger, server_default="0")
     restaurant_id: Mapped[int | None] = mapped_column(ForeignKey("restaurants.id"))
+    description: Mapped[str | None]
 
 
 class _OrderPaymentRow(Base):
@@ -514,6 +528,8 @@ def migrate_promo_codes(engine: Engine) -> None:
             connection.exec_driver_sql("ALTER TABLE promo_codes ADD COLUMN minimum_bill_paise BIGINT NOT NULL DEFAULT 0")
         if "restaurant_id" not in columns:
             connection.exec_driver_sql("ALTER TABLE promo_codes ADD COLUMN restaurant_id INTEGER REFERENCES restaurants(id)")
+        if "description" not in columns:
+            connection.exec_driver_sql("ALTER TABLE promo_codes ADD COLUMN description VARCHAR")
 
 
 def migrate_order_invoice_numbers(engine: Engine) -> None:
@@ -877,6 +893,10 @@ class OrderRepository:
                 checked_out_at=bill.checked_out_at if bill is not None else None,
                 abandoned_at=order.abandoned_at,
             )
+            if order.status == OrderStatus.IN_PROGRESS and promo is not None:
+                reason = self._promo_ineligibility_reason(promo, order.restaurant_id, _rupees_to_paise(amounts.total))
+                if reason is not None:
+                    billing.promo_ineligibility_reason = reason
             biller_id = bill.checked_out_by_user_id if include_biller and bill is not None else None
             abandoned_by_id = order.abandoned_by_user_id if include_biller else None
         if biller_id is not None:
@@ -1027,6 +1047,7 @@ class OrderRepository:
         row = _PromoCodeRow(
             code=promo.code,
             restaurant_id=promo.restaurant_id,
+            description=promo.description,
             minimum_bill_paise=_rupees_to_paise(promo.minimum_bill) if promo.minimum_bill is not None else 0,
         )
         if isinstance(promo, PercentagePromoCodeInput):
@@ -1046,14 +1067,59 @@ class OrderRepository:
         return promo
 
     @staticmethod
-    def _bill_amounts(order: _OrderRow, promo: _PromoCodeRow | None, *, require_eligible: bool = False) -> BillAmounts:
-        total_paise = sum(item.unit_price_paise * item.quantity for item in order.items if not item.removed)
+    def _order_subtotal_paise(order: _OrderRow) -> int:
+        return sum(item.unit_price_paise * item.quantity for item in order.items if not item.removed)
+
+    @staticmethod
+    def _promo_minimum_paise(promo: _PromoCodeRow) -> int:
+        if promo.percentage is None:
+            return max(promo.minimum_bill_paise, promo.discount_paise)
+        return promo.minimum_bill_paise
+
+    def _promo_ineligibility_reason(self, promo: _PromoCodeRow, restaurant_id: int, total_paise: int) -> str | None:
+        if promo.restaurant_id not in (None, restaurant_id):
+            return f'Promo code "{promo.code}" is unavailable at this restaurant'
+        minimum = self._promo_minimum_paise(promo)
+        if total_paise < minimum:
+            return f'Promo code "{promo.code}" requires a minimum bill of ₹{_format_rupees(minimum)}'
+        return None
+
+    def list_order_promo_suggestions(self, order_id: int) -> list[PromoCodeSuggestion]:
+        with Session(self._engine) as session:
+            query = self._order_query(order_id).options(joinedload(_OrderRow.items))
+            order = session.scalars(query).unique().one_or_none()
+            if order is None:
+                raise OrderResourceNotFound("Order not found")
+            if order.status != OrderStatus.IN_PROGRESS:
+                return []
+
+            total_paise = self._order_subtotal_paise(order)
+            promos = session.scalars(
+                select(_PromoCodeRow)
+                .where(or_(_PromoCodeRow.restaurant_id.is_(None), _PromoCodeRow.restaurant_id == order.restaurant_id))
+                .order_by(_PromoCodeRow.code)
+            )
+            suggestions = []
+            for promo in promos:
+                reason = self._promo_ineligibility_reason(promo, order.restaurant_id, total_paise)
+                amount = _format_rupees(promo.discount_paise)
+                terms = {"discount": amount} if promo.percentage is None else {"percentage": promo.percentage, "maximum_discount": amount}
+                suggestions.append(PromoCodeSuggestion(
+                    code=promo.code,
+                    description=promo.description,
+                    minimum_bill=_format_rupees(self._promo_minimum_paise(promo)),
+                    eligible=reason is None,
+                    ineligibility_reason=reason,
+                    **terms,
+                ))
+            return suggestions
+
+    def _bill_amounts(self, order: _OrderRow, promo: _PromoCodeRow | None, *, require_eligible: bool = False) -> BillAmounts:
+        total_paise = self._order_subtotal_paise(order)
         discount_paise = 0
         if promo is not None:
-            minimum = promo.minimum_bill_paise
-            if promo.percentage is None:
-                minimum = max(minimum, promo.discount_paise)
-            if total_paise >= minimum:
+            reason = self._promo_ineligibility_reason(promo, order.restaurant_id, total_paise)
+            if reason is None:
                 discount_paise = promo.discount_paise
                 if promo.percentage is not None:
                     numerator, denominator = Decimal(promo.percentage).as_integer_ratio()
@@ -1062,7 +1128,7 @@ class OrderRepository:
                     percentage_discount = (total_paise * numerator + denominator // 2) // denominator
                     discount_paise = min(percentage_discount, promo.discount_paise)
             elif require_eligible:
-                raise InvalidPromoCode(f'Promo code "{promo.code}" requires a minimum bill of ₹{_format_rupees(minimum)}')
+                raise InvalidPromoCode(reason)
         return BillAmounts(
             code=promo.code if promo is not None else None,
             total=_format_rupees(total_paise),
@@ -1077,9 +1143,6 @@ class OrderRepository:
             promo = session.get(_PromoCodeRow, code) if code is not None else None
             if code is not None and promo is None:
                 raise InvalidPromoCode("Unknown promo code")
-            if promo is not None and promo.restaurant_id not in (None, order.restaurant_id):
-                raise InvalidPromoCode(f'Promo code "{promo.code}" is unavailable at this restaurant')
-
             amounts = self._bill_amounts(order, promo, require_eligible=True)
             order.promo_code = code
             return amounts

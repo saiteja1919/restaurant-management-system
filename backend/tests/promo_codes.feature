@@ -4,6 +4,17 @@ Feature: Promo codes on takeaway bills
   Rule: Create promo codes
 
     @takeaway_payment
+    Scenario: Register a promo description
+      When an admin submits this promo registration
+        """
+        {"code":"LUNCH50","discount":"50.00","minimum_bill":"200.00","description":"Lunch special"}
+        """
+      Then the promo registration returns these details
+        """
+        {"code":"LUNCH50","discount":"50.00","minimum_bill":"200.00","description":"Lunch special"}
+        """
+
+    @takeaway_payment
     Scenario Outline: Restaurant scope can be set for flat and percentage codes
       Given the Central location of Paneer House uses the Lunch menu
       When an admin submits this promo registration for Central
@@ -94,6 +105,41 @@ Feature: Promo codes on takeaway bills
       And Lunch offers a Paneer sandwich at ₹99.50 for Half and ₹175.00 for Full
 
     @takeaway_payment
+    Scenario: Promo suggestions show the order restaurant's codes and conditions
+      Given the Riverside location of Paneer House also uses the Lunch menu
+      And Central has an in-progress takeaway order for two Half paneer sandwiches
+      And these promo codes are registered for suggestions
+        | scope     | promo                                                                                                        |
+        | All       | {"code":"LUNCH50","discount":"50.00","minimum_bill":"200.00"}                                               |
+        | Central   | {"code":"CENTRAL10","type":"percentage","percentage":"10","minimum_bill":"150.00","maximum_discount":"30.00"} |
+        | Riverside | {"code":"RIVER25","discount":"25.00"}                                                                       |
+      When captains open the promo suggestions
+      Then the suggestions show these codes and conditions
+        """
+        [
+          {"code":"LUNCH50","discount":"50.00","minimum_bill":"200.00","eligible":false},
+          {"code":"CENTRAL10","percentage":"10","minimum_bill":"150.00","maximum_discount":"30.00","eligible":true}
+        ]
+        """
+
+    @takeaway_payment
+    Scenario: Promo suggestions include the registered description
+      Given Central has an in-progress takeaway order for two Half paneer sandwiches
+      When an admin submits this promo registration
+        """
+        {"code":"LUNCH50","discount":"50.00","description":"Lunch special"}
+        """
+      Then the promo registration returns these details
+        """
+        {"code":"LUNCH50","discount":"50.00","description":"Lunch special"}
+        """
+      When captains open the promo suggestions
+      Then the suggestions show these codes and conditions
+        """
+        [{"code":"LUNCH50","description":"Lunch special","discount":"50.00","minimum_bill":"50.00","eligible":true}]
+        """
+
+    @takeaway_payment
     Scenario: Restaurant scope allows the code at the selected restaurant
       Given Central has an in-progress takeaway order for two Half paneer sandwiches
       When an admin submits this promo registration for Central
@@ -136,6 +182,11 @@ Feature: Promo codes on takeaway bills
       When captains change the Half paneer sandwich quantity to 1
       And captains view the current bill
       Then the order subtotal is ₹99.50 with ₹0.00 off and ₹99.50 due
+      And the selected promo "SAVE50" is inactive with a minimum bill of ₹199.00
+      When captains change the Half paneer sandwich quantity to 2
+      And captains view the current bill
+      Then the order subtotal is ₹199.00 with ₹50.00 off and ₹149.00 due
+      And the selected promo "SAVE50" is active
 
     @takeaway_payment
     Scenario Outline: Flat minimum cannot waive a bill below the larger threshold

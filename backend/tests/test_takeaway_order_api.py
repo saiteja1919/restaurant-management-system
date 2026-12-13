@@ -613,6 +613,32 @@ def verify_promo_registration_body(promo_registration, docstring):
     assert promo_registration.json() == json.loads(docstring)
 
 
+@given("these promo codes are registered for suggestions")
+def register_promo_suggestions(client, restaurant_menu, riverside_id, datatable):
+    restaurant_ids = {"Central": restaurant_menu[0], "Riverside": riverside_id}
+    for scope, promo in datatable[1:]:
+        payload = json.loads(promo)
+        if scope in restaurant_ids:
+            payload["restaurant_id"] = restaurant_ids[scope]
+        response = client.post("/promo-codes", json=payload)
+        assert response.status_code == 201, response.text
+
+
+@when("captains open the promo suggestions", target_fixture="promo_suggestions")
+def get_promo_suggestions(client, order):
+    return client.get(f"/orders/{order['id']}/promo-codes")
+
+
+@then("the suggestions show these codes and conditions")
+def verify_promo_suggestions(promo_suggestions, docstring):
+    assert promo_suggestions.status_code == 200, promo_suggestions.text
+    expected = {row["code"]: row for row in json.loads(docstring)}
+    actual = {row["code"]: row for row in promo_suggestions.json()}
+    assert actual.keys() == expected.keys()
+    for code, values in expected.items():
+        assert {key: actual[code][key] for key in values} == values
+
+
 @when(
     parsers.parse(
         'an admin tries to register percentage promo code "{code}" for {percentage}% off '
@@ -683,6 +709,20 @@ def verify_promo_preview(promo_update, total, discount, due):
     assert promo_update.status_code == 200, promo_update.text
     preview = promo_update.json()
     assert (preview["total"], preview["discount"], preview["amount_due"]) == (total, discount, due)
+
+
+@then(parsers.parse('the selected promo "{code}" is inactive with a minimum bill of ₹{minimum}'))
+def verify_inactive_selected_promo(promo_update, code, minimum):
+    bill = promo_update.json()
+    assert bill["promo_code"] == code
+    assert f"₹{minimum}" in (bill.get("promo_ineligibility_reason") or ""), bill
+
+
+@then(parsers.parse('the selected promo "{code}" is active'))
+def verify_active_selected_promo(promo_update, code):
+    bill = promo_update.json()
+    assert bill["promo_code"] == code
+    assert not bill.get("promo_ineligibility_reason")
 
 
 @then(parsers.parse("the finalized bill shows promo {code} with ₹{discount} off and ₹{due} due"))

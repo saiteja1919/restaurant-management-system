@@ -18,7 +18,7 @@ const restaurantLabel = (restaurant: Restaurant) => `${restaurant.name} · ${res
 export const CreatePromoCodeModal = ({ onClose, onCreated, restaurants = [], fixedRestaurant }: CreatePromoCodeModalProps) => {
     const [type, setType] = useState<PromoCodeType>("flat");
     const [restaurantId, setRestaurantId] = useState<number>();
-    const [fields, setFields] = useState<PromoCodeFields>({ code: "", discount: "", percentage: "", minimum_bill: "", maximum_discount: "" });
+    const [fields, setFields] = useState<PromoCodeFields>({ code: "", description: "", discount: "", percentage: "", minimum_bill: "", maximum_discount: "" });
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [fieldErrors, setFieldErrors] = useState<PromoCodeFieldErrors>({});
     const [error, setError] = useState<string>();
@@ -77,6 +77,7 @@ export const CreatePromoCodeModal = ({ onClose, onCreated, restaurants = [], fix
             onSubmit={submit}
         >
             <Input autoFocus autoComplete="off" label="Promo code" placeholder="e.g. LUNCH50" {...inputProps("code")} />
+            <Input label="Description (optional)" placeholder="e.g. Lunch special" {...inputProps("description")} isRequired={false} />
             {fixedRestaurant ? (
                 <Input label="Restaurant" value={restaurantLabel(fixedRestaurant)} isReadOnly />
             ) : (

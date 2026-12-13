@@ -7,6 +7,7 @@ import { Input } from "@/components/base/input/input";
 import { InputNumber } from "@/components/base/input/input-number";
 import { CheckoutDetails } from "@/components/billing/checkout-details";
 import { PaymentModal } from "@/components/billing/payment-modal";
+import { PromoCodePicker } from "@/components/billing/promo-code-picker";
 import { RemoveItemModal } from "@/components/billing/remove-item-modal";
 import { ErrorBanner, InlineError } from "@/components/feedback/error-banner";
 import { FormModal } from "@/components/feedback/form-modal";
@@ -72,7 +73,13 @@ const BillTotals = ({ bill }: { bill: OrderBilling }) => (
             <dt>Subtotal</dt>
             <dd>{formatRupees(bill.total)}</dd>
         </div>
-        {bill.promo_code && (
+        {bill.promo_code && bill.promo_ineligibility_reason && (
+            <div role="status" className="flex flex-col gap-1 text-warning-primary [overflow-wrap:anywhere]">
+                <dt>Promo inactive · {bill.promo_code}</dt>
+                <dd>{bill.promo_ineligibility_reason}</dd>
+            </div>
+        )}
+        {bill.promo_code && !bill.promo_ineligibility_reason && bill.discount !== "0.00" && (
             <div className="flex justify-between text-secondary">
                 <dt>Discount · {bill.promo_code}</dt>
                 <dd>−{formatRupees(bill.discount)}</dd>
@@ -185,7 +192,7 @@ const OrderActionModal = ({
                     <Input label="Email (optional)" type="email" value={email} onChange={setEmail} />
                 </div>
             )}
-            {action === "promo" && <Input label="Code" hint="Clear the code to remove the discount." value={value} onChange={setValue} />}
+            {action === "promo" && <PromoCodePicker orderId={order.id} value={value} isDisabled={isSubmitting} onChange={setValue} />}
             {action === "transfer" && (
                 <Input label="Destination table" inputMode="numeric" hint={`Choose a free table from 1 to ${tableCount}.`} value={value} onChange={setValue} />
             )}

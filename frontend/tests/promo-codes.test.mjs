@@ -10,6 +10,7 @@ let server;
 let api;
 let session;
 let preparePromoCode;
+let formatPromoConditions;
 
 before(async () => {
     server = await createServer({
@@ -20,12 +21,12 @@ before(async () => {
         server: { middlewareMode: true, watch: null, hmr: false, ws: false },
     });
     ({ api, session } = await server.ssrLoadModule("/src/lib/api.ts"));
-    ({ preparePromoCode } = await server.ssrLoadModule("/src/lib/promo-code.ts"));
+    ({ preparePromoCode, formatPromoConditions } = await server.ssrLoadModule("/src/lib/promo-code.ts"));
 });
 
 after(() => server?.close());
 
-const values = { code: " LUNCH10 ", discount: "50.00", percentage: "10.125", minimum_bill: "200.00", maximum_discount: "50.00" };
+const values = { code: " LUNCH10 ", description: "", discount: "50.00", percentage: "10.125", minimum_bill: "200.00", maximum_discount: "50.00" };
 
 test("the admin dashboard has a promo code creation action", async () => {
     const { Dashboard } = await server.ssrLoadModule("/src/pages/dashboard.tsx");
@@ -85,4 +86,25 @@ test("validates the percentage and both money fields independently", () => {
     const result = preparePromoCode("percentage", { ...values, minimum_bill: "-1", maximum_discount: "0" });
     assert.deepEqual(Object.keys(result.fieldErrors), ["minimum_bill", "maximum_discount"]);
     assert.equal(preparePromoCode("percentage", { ...values, minimum_bill: "0" }).input.minimum_bill, "0");
+});
+
+test("includes a description when provided and formats the backend's discount conditions", () => {
+    const flat = { code: "LUNCH10", discount: "50.00", minimum_bill: "200.00", description: "Lunch special" };
+    assert.deepEqual(preparePromoCode("flat", { ...values, description: " Lunch special " }), { input: flat });
+    assert.equal(formatPromoConditions(flat), "₹50 off · Minimum bill ₹200");
+    assert.equal(
+        formatPromoConditions({ percentage: "10.125", minimum_bill: "200.00", maximum_discount: "50.00" }),
+        "10.125% off · Minimum bill ₹200 · Maximum discount ₹50",
+    );
+});
+
+test("loads promo suggestions for the order", async (context) => {
+    const suggestions = [{ code: "LUNCH50", description: "Lunch special", discount: "50.00", minimum_bill: "200.00", eligible: false }];
+    context.mock.method(session, "getToken", () => "captain-token");
+    const fetch = context.mock.method(globalThis, "fetch", async () => Response.json(suggestions));
+
+    assert.deepEqual(await api.listOrderPromoSuggestions(42), suggestions);
+    const [url, request] = fetch.mock.calls[0].arguments;
+    assert.equal(url, "/api/orders/42/promo-codes");
+    assert.equal(request.headers.Authorization, "Bearer captain-token");
 });
