@@ -1,4 +1,6 @@
-# Frontend — Tablewise
+# Frontend — Sendha Namak
+
+App branding is configured in `src/config/branding.json`. Change `name` there to rename the login page, navigation, and browser tab together. For a deployment-specific name, set `VITE_APP_NAME="Your restaurant name"` in `frontend/.env.local`, then restart Vite (or rebuild for production).
 
 React + Vite web client for the restaurant management system, built with [Untitled UI React](https://www.untitledui.com/react) components (React Aria + Tailwind CSS v4).
 

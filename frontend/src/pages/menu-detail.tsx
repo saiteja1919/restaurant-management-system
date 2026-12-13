@@ -363,6 +363,7 @@ export const MenuDetail = () => {
 
     return (
         <>
+            <a href="/image-credits.html" target="_blank" rel="noreferrer" className="text-xs text-tertiary underline">Reference photo credits</a>
             <Button href="/menus" color="link-gray" size="sm" iconLeading={ArrowLeft} className="mb-6">
                 All menus
             </Button>

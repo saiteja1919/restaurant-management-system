@@ -278,6 +278,7 @@ async function addOrderItems(orderId: number, items: OrderLineInput[], onSaved: 
 }
 
 export const api = {
+    imageUploadSignature: () => request<{ upload_url: string; api_key: string; signature: string; params: Record<string, string> }>("/images/upload-signature", { method: "POST" }),
     login: (username: string, password: string) => request<LoginResult>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
     getMe: () => request<User>("/auth/me"),
     listUsers: () => request<User[]>("/users"),

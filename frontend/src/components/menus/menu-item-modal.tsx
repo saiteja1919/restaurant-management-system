@@ -7,6 +7,7 @@ import { Label } from "@/components/base/input/label";
 import { TextArea } from "@/components/base/textarea/textarea";
 import { FormModal } from "@/components/feedback/form-modal";
 import { RestaurantPriceGrid, useRestaurantVersions } from "@/components/menus/restaurant-prices";
+import { MenuImageUpload } from "@/components/menus/image-upload";
 import { RestaurantScope, type Scope, initialScope, isScopeEmpty } from "@/components/menus/restaurant-scope";
 import { ApiError, type MenuItem, type RestaurantMenuItem, type RestaurantPrices, api } from "@/lib/api";
 import { formatRupees } from "@/lib/format";
@@ -63,6 +64,7 @@ export const MenuItemModal = ({
     const [category, setCategory] = useState("");
     const [description, setDescription] = useState("");
     const [imageUrl, setImageUrl] = useState("");
+    const [imageBusy, setImageBusy] = useState(false);
     const [portions, setPortions] = useState<PortionRow[]>([row("standard")]);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [error, setError] = useState<string>();
@@ -136,6 +138,7 @@ export const MenuItemModal = ({
     const usePreset = (labels: string[]) => setPortions(labels.map((label) => row(label)));
 
     const submit = async () => {
+        if (imageBusy || isSubmitting) return;
         const { prices, errors } = validatePrices(portions.map((p) => [p.label, p.amount]));
         if (errors.length) {
             setFieldErrors({ prices: errors[0] });
@@ -212,12 +215,12 @@ export const MenuItemModal = ({
     return (
         <FormModal
             isOpen={isOpen}
-            onOpenChange={onOpenChange}
+            onOpenChange={(open) => { if (!imageBusy) onOpenChange(open); }}
             icon={Receipt}
             title={item ? `Edit ${isHere ? (ownVersion ?? item).name : item.name}` : "Add a menu item"}
             description={description_}
             submitLabel={item ? "Save changes" : "Add item"}
-            isSubmitting={isSubmitting}
+            isSubmitting={isSubmitting || imageBusy}
             isSubmitDisabled={!name.trim() || !category.trim() || (!!item && isScopeEmpty(scope)) || (showGrid && !!item && versions.isLoading)}
             error={error}
             onSubmit={submit}
@@ -383,7 +386,10 @@ export const MenuItemModal = ({
                 value={description}
                 onChange={setDescription}
             />
-            <Input label="Image URL" placeholder="Optional, https://…" value={imageUrl} onChange={setImageUrl} />
+            <MenuImageUpload disabled={isSubmitting} onBusyChange={setImageBusy} onUploaded={(_, url) => setImageUrl(url)} />
+            {imageUrl && <img src={imageUrl} alt="Menu item preview" className="size-32 rounded-lg object-cover" />}
+            {imageUrl && <Button type="button" color="secondary" isDisabled={isSubmitting || imageBusy} onClick={() => setImageUrl("")}>Remove image</Button>}
+            <Input label="Image URL" placeholder="Optional, https://…" value={imageUrl} onChange={setImageUrl} isDisabled={isSubmitting || imageBusy} />
         </FormModal>
     );
 };

@@ -11,6 +11,7 @@ import { InlineError } from "@/components/feedback/error-banner";
 import { FeaturedIcon } from "@/components/foundations/featured-icon/featured-icon";
 import { RestaurantScope, type Scope, initialScope, isScopeEmpty } from "@/components/menus/restaurant-scope";
 import { TemplateBuilder } from "@/components/menus/template-builder";
+import { MenuImageUpload } from "@/components/menus/image-upload";
 import { ApiError, MAX_BATCH_ITEMS, type MenuItem, api } from "@/lib/api";
 import { formatRupees, plural } from "@/lib/format";
 import {
@@ -188,6 +189,8 @@ function scopeSummary(scope: Scope, restaurants: { id: number; name: string }[])
 
 export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, restaurants = [], restaurantId, onImported }: ImportItemsModalProps) => {
     const [stage, setStage] = useState<Stage>("pick");
+    const [uploadedImages, setUploadedImages] = useState<Record<string, string>>({});
+    const [imageBusy, setImageBusy] = useState(false);
     const [scope, setScope] = useState<Scope>(initialScope());
     /** With one restaurant chosen on its own, the preview compares rows with that restaurant's version. */
     const single = !scope.all && !scope.includeDefault && scope.ids.length === 1 ? scope.ids[0] : undefined;
@@ -283,6 +286,12 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, restaurant
         if (!file) return;
         setFileName(file.name);
         const parsed = parseMenuItemsCsv(await file.text());
+        const missing = parsed.rows.filter((row) => row.image_url && !/^https?:\/\//i.test(row.image_url) && !uploadedImages[row.image_url]);
+        if (missing.length) {
+            setFileErrors([`Upload images matching these filenames first: ${missing.map((row) => row.image_url).join(", ")}`]);
+            return;
+        }
+        parsed.rows.forEach((row) => { if (row.image_url && uploadedImages[row.image_url]) row.image_url = uploadedImages[row.image_url]; });
         const theirs = chosenIds.flatMap((id) => versions[id] ?? []);
         const checked = checkRows(parsed.rows, single !== undefined ? [...items, ...theirs] : [...theirs, ...items]);
         setValues(parsed.rows);
@@ -355,12 +364,12 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, restaurant
         }
     };
 
-    const isBusy = stage === "importing";
+    const isBusy = stage === "importing" || imageBusy;
     const problemRows = rows.filter((r) => r.errors.length > 0 || failures[r.line]).length;
     const tooMany = validRows.length > MAX_BATCH_ITEMS;
 
     return (
-        <ModalOverlay isOpen={isOpen} onOpenChange={onOpenChange} isDismissable={!isBusy && !(isEdited && stage === "preview")}>
+        <ModalOverlay isOpen={isOpen} onOpenChange={(open) => { if (!imageBusy) onOpenChange(open); }} isDismissable={!isBusy && !(isEdited && stage === "preview")}>
             <Modal className="sm:max-w-3xl">
                 <Dialog>
                     <div className="flex w-full flex-col">
@@ -399,11 +408,14 @@ export const ImportItemsModal = ({ isOpen, onOpenChange, menu, items, restaurant
                             )}
                             {stage === "pick" && (
                                 <>
+                                    <MenuImageUpload multiple onBusyChange={setImageBusy} onUploaded={(name, url) => setUploadedImages((images) => ({ ...images, [name]: url }))} />
+                                    <p className="text-sm text-tertiary">For local photos, upload images first, then put the exact filename (for example paneer.jpg) in the CSV image_url column. Hosted image URLs also work.</p>
+                                    {Object.keys(uploadedImages).length > 0 && <p className="text-sm text-secondary">Uploaded: {Object.keys(uploadedImages).join(", ")}</p>}
                                     <FileUploadDropZone
                                         accept=".csv,text/csv"
                                         allowsMultiple={false}
                                         hint="CSV file — one row per menu item"
-                                        onDropFiles={(files) => void readFile(files)}
+                                        onDropFiles={(files) => { if (!imageBusy) void readFile(files); }}
                                         onDropUnacceptedFiles={() => setFileErrors(["Please choose a .csv file."])}
                                     />
                                     {fileErrors.map((e) => (
