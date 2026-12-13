@@ -19,6 +19,7 @@ from auth import (
     require_valid_token,
 )
 from database import DATABASE_URL, SQLITE_INTEGER_MAX, Base, create_database_engine
+from images import ImageUploadSignature, image_upload_signature
 from menus import (
     Menu,
     MenuInput,
@@ -119,6 +120,11 @@ app.middleware("http")(require_valid_token)
 
 admin = APIRouter(dependencies=[Depends(require_admin)])
 RestaurantAccess = Depends(require_restaurant_access)
+
+
+@admin.post("/images/upload-signature")
+def sign_image_upload() -> ImageUploadSignature:
+    return image_upload_signature()
 
 
 def get_user_repository(request: Request) -> UserRepository:
