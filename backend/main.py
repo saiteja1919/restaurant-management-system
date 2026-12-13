@@ -67,6 +67,7 @@ from orders import (
     migrate_checkout_attribution,
     migrate_abandonment_attribution,
     migrate_order_invoice_numbers,
+    migrate_promo_codes,
 )
 from restaurants import Restaurant, RestaurantInput, RestaurantMenuRepository
 from users import (
@@ -92,6 +93,7 @@ async def lifespan(
         migrate_checkout_attribution(engine)
         migrate_abandonment_attribution(engine)
         migrate_menu_items(engine)
+        migrate_promo_codes(engine)
         restaurants = RestaurantMenuRepository(engine)
         menus = MenuRepository(engine, restaurants)
         users = UserRepository(engine, restaurants)
@@ -361,7 +363,7 @@ def get_order_repository(request: Request) -> OrderRepository:
 Orders = Annotated[OrderRepository, Depends(get_order_repository)]
 
 
-@admin.post("/promo-codes", status_code=status.HTTP_201_CREATED)
+@admin.post("/promo-codes", status_code=status.HTTP_201_CREATED, response_model_exclude_none=True)
 def create_promo_code(promo: PromoCodeInput, repository: Orders) -> PromoCodeInput:
     return repository.create_promo_code(promo)
 

@@ -10,7 +10,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from orders import OrderCheckoutInput
 
 
-scenarios("takeaway_orders.feature")
+scenarios("takeaway_orders.feature", "promo_codes.feature")
 
 
 def create_menu(client, name):
@@ -84,6 +84,23 @@ def place_half_sandwich_order(client, restaurant_id, sandwich, customer_name, **
 @given("Central has an in-progress takeaway order for two Half paneer sandwiches", target_fixture="order")
 def place_in_progress_order(client, restaurant_menu, sandwich):
     return place_half_sandwich_order(client, restaurant_menu[0], sandwich, "Anjali Rao")
+
+
+@given("Riverside has an in-progress takeaway order for two Half paneer sandwiches", target_fixture="order")
+def place_in_progress_riverside_order(client, riverside_id, sandwich):
+    return place_half_sandwich_order(client, riverside_id, sandwich, "Anjali Rao")
+
+
+@given(parsers.parse("Central has an in-progress takeaway order with a ₹{subtotal} subtotal"), target_fixture="order")
+def place_order_with_subtotal(client, restaurant_menu, subtotal):
+    restaurant_id, menu_id = restaurant_menu
+    item = client.post(f"/menus/{menu_id}/items", json={
+        "name": "Soup", "category": "Starters", "prices": {"standard": subtotal},
+    })
+    assert item.status_code == 201, item.text
+    response = place_order(client, restaurant_id, {"items": [order_line(item.json()["id"], "standard", 1)]})
+    assert response.status_code == 201, response.text
+    return response.json()
 
 
 @when(
@@ -574,9 +591,75 @@ def register_promo_code(client, code, discount):
     assert response.status_code == 201, response.text
 
 
+@when("an admin submits this promo registration", target_fixture="promo_registration")
+def submit_promo_registration_body(client, docstring):
+    return client.post("/promo-codes", json=json.loads(docstring))
+
+
+@when("an admin submits this promo registration for Central", target_fixture="promo_registration")
+def submit_promo_registration_for_central(client, restaurant_menu, docstring):
+    return client.post("/promo-codes", json={**json.loads(docstring), "restaurant_id": restaurant_menu[0]})
+
+
+@then("the promo registration returns Central as its restaurant")
+def verify_central_promo_registration(promo_registration, restaurant_menu):
+    assert promo_registration.status_code == 201, promo_registration.text
+    assert promo_registration.json()["restaurant_id"] == restaurant_menu[0]
+
+
+@then("the promo registration returns these details")
+def verify_promo_registration_body(promo_registration, docstring):
+    assert promo_registration.status_code == 201, promo_registration.text
+    assert promo_registration.json() == json.loads(docstring)
+
+
+@when(
+    parsers.parse(
+        'an admin tries to register percentage promo code "{code}" for {percentage}% off '
+        'with a ₹{minimum} minimum bill and a ₹{maximum} maximum discount'
+    ),
+    target_fixture="promo_registration",
+)
+def submit_percentage_promo_registration(client, code, percentage, minimum, maximum):
+    return client.post("/promo-codes", json={
+        "code": code,
+        "type": "percentage",
+        "percentage": percentage,
+        "minimum_bill": minimum,
+        "maximum_discount": maximum,
+    })
+
+
+@given(parsers.parse(
+    'an admin registered percentage promo code "{code}" for {percentage}% off '
+    'with a ₹{minimum} minimum bill and a ₹{maximum} maximum discount'
+))
+def register_percentage_promo_code(client, code, percentage, minimum, maximum):
+    response = submit_percentage_promo_registration(client, code, percentage, minimum, maximum)
+    assert response.status_code == 201, response.text
+
+
+@then(parsers.parse(
+    'the registration returns percentage promo code "{code}" for {percentage}% off '
+    'with a ₹{minimum} minimum bill and a ₹{maximum} maximum discount'
+))
+def verify_percentage_promo_registration(promo_registration, code, percentage, minimum, maximum):
+    assert promo_registration.status_code == 201, promo_registration.text
+    promo = promo_registration.json()
+    assert (promo["code"], promo["type"], promo["percentage"], promo["minimum_bill"], promo["maximum_discount"]) == (
+        code, "percentage", percentage, minimum, maximum,
+    )
+
+
 @then(parsers.parse("the promo registration is rejected with status {status:d}"))
 def verify_promo_registration_rejected(promo_registration, status):
     assert promo_registration.status_code == status, promo_registration.text
+
+
+@then(parsers.parse('the promo registration flags the invalid field "{field}"'))
+def verify_invalid_promo_field(promo_registration, field):
+    errors = promo_registration.json()["detail"]
+    assert any(error["loc"][-1] == field and error["type"] not in {"extra_forbidden", "missing"} for error in errors), errors
 
 
 @when(parsers.parse("captains set the promo code to {code}"), target_fixture="promo_update")
@@ -588,6 +671,11 @@ def set_promo_code(client, order, code):
 def apply_existing_promo_code(client, order, code):
     response = set_promo_code(client, order, code)
     assert response.status_code == 200, response.text
+
+
+@when("captains view the current bill", target_fixture="promo_update")
+def get_current_bill(client, order):
+    return client.get(f"/orders/{order['id']}/billing")
 
 
 @then(parsers.parse("the order subtotal is ₹{total} with ₹{discount} off and ₹{due} due"))
@@ -614,6 +702,11 @@ def verify_bill_settled_without_payment(checkout, order, saved_database):
 @then(parsers.parse("the promo request is rejected with status {status:d}"))
 def verify_promo_rejected(promo_update, status):
     assert promo_update.status_code == status, promo_update.text
+
+
+@then(parsers.parse("the promo rejection gives the minimum bill of ₹{minimum}"))
+def verify_promo_minimum_rejection(promo_update, minimum):
+    assert f"₹{minimum}" in promo_update.json()["detail"]
 
 
 @when("captains submit this payment", target_fixture="payment")

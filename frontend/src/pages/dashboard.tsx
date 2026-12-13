@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { ArrowRight, BookOpen01, Building02, Check, Grid01, MarkerPin01, Plus } from "@untitledui/icons";
+import { ArrowRight, BookOpen01, Building02, Check, Grid01, MarkerPin01, Plus, Tag01 } from "@untitledui/icons";
 import { Link } from "react-router";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
+import { CreatePromoCodeModal } from "@/components/billing/create-promo-code-modal";
 import { ErrorBanner } from "@/components/feedback/error-banner";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatCard, StatCardSkeleton } from "@/components/layout/stat-card";
@@ -18,6 +19,8 @@ export const Dashboard = () => {
     const { data, error, isLoading, reload } = useAsync(loadCatalog);
     const [isAddingRestaurant, setIsAddingRestaurant] = useState(false);
     const [isAddingMenu, setIsAddingMenu] = useState(false);
+    const [isAddingPromoCode, setIsAddingPromoCode] = useState(false);
+    const [createdPromoCode, setCreatedPromoCode] = useState<string>();
 
     const restaurants = data?.restaurants ?? [];
     const totalTables = restaurants.reduce((sum, r) => sum + r.table_count, 0);
@@ -31,6 +34,9 @@ export const Dashboard = () => {
                 description="An overview of your restaurants, tables and menus."
                 actions={
                     <>
+                        <Button color="secondary" size="md" iconLeading={Tag01} onClick={() => setIsAddingPromoCode(true)}>
+                            Create promo code
+                        </Button>
                         <Button color="secondary" size="md" iconLeading={BookOpen01} onClick={() => setIsAddingMenu(true)}>
                             New menu
                         </Button>
@@ -40,6 +46,14 @@ export const Dashboard = () => {
                     </>
                 }
             />
+
+            <div role="status">
+                {createdPromoCode && (
+                    <p className="mb-6 rounded-lg bg-success-primary px-4 py-3 text-sm text-success-primary [overflow-wrap:anywhere]">
+                        Promo code <strong>{createdPromoCode}</strong> created.
+                    </p>
+                )}
+            </div>
 
             {error && (
                 <div className="mb-6">
@@ -140,6 +154,9 @@ export const Dashboard = () => {
 
             <CreateRestaurantModal isOpen={isAddingRestaurant} onOpenChange={setIsAddingRestaurant} onCreated={() => void reload()} />
             <CreateMenuModal isOpen={isAddingMenu} onOpenChange={setIsAddingMenu} onCreated={() => void reload()} />
+            {isAddingPromoCode && (
+                <CreatePromoCodeModal restaurants={restaurants} onClose={() => setIsAddingPromoCode(false)} onCreated={setCreatedPromoCode} />
+            )}
         </>
     );
 };

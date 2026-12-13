@@ -148,6 +148,11 @@ export interface PaymentInput {
     amount: string;
 }
 
+export type PromoCode = { code: string; restaurant_id?: number } & (
+    | { discount: string; minimum_bill?: string }
+    | { type: "percentage"; percentage: string; minimum_bill: string; maximum_discount: string }
+);
+
 interface Payment extends PaymentInput {
     order_id: number;
 }
@@ -328,6 +333,7 @@ export const api = {
         request<OrderLine>(`/orders/${orderId}/items/${lineId}`, { method: "PATCH", body: JSON.stringify({ quantity }) }),
     removeOrderItem: (orderId: number, lineId: number, comment: string | null) =>
         request<void>(`/orders/${orderId}/items/${lineId}/remove`, { method: "POST", body: JSON.stringify({ comment }) }),
+    createPromoCode: (promo: PromoCode) => request<PromoCode>("/promo-codes", { method: "POST", body: JSON.stringify(promo) }),
     setOrderPromo: (orderId: number, code: string | null) =>
         request<unknown>(`/orders/${orderId}/promo-code`, { method: "PUT", body: JSON.stringify({ code }) }),
     transferTableOrder: (orderId: number, table_number: number) =>

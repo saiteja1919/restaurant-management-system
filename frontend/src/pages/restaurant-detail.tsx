@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/application/empty-state/empty-state";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
 import { ButtonUtility } from "@/components/base/buttons/button-utility";
+import { CreatePromoCodeModal } from "@/components/billing/create-promo-code-modal";
 import { ErrorBanner } from "@/components/feedback/error-banner";
 import { FeaturedIcon } from "@/components/foundations/featured-icon/featured-icon";
 import { StatCard } from "@/components/layout/stat-card";
@@ -26,6 +27,8 @@ export const RestaurantDetail = () => {
     const [isAssigning, setIsAssigning] = useState(false);
     const [isCreating, setIsCreating] = useState(false);
     const [isEditing, setIsEditing] = useState(false);
+    const [promoRestaurantId, setPromoRestaurantId] = useState<number>();
+    const [createdPromo, setCreatedPromo] = useState<{ code: string; restaurantId: number }>();
     const [unassigningMenuId, setUnassigningMenuId] = useState<number>();
     const [unassignError, setUnassignError] = useState<ApiError>();
 
@@ -115,6 +118,15 @@ export const RestaurantDetail = () => {
                             <Button color="secondary" size="md" iconLeading={Receipt} href={`/restaurants/${restaurantId}/tables`}>
                                 Tables & billing
                             </Button>
+                            <Button
+                                color="secondary"
+                                size="md"
+                                iconLeading={Tag01}
+                                onClick={() => setPromoRestaurantId(restaurantId)}
+                                isDisabled={r?.id !== restaurantId}
+                            >
+                                Create promo code
+                            </Button>
                             <Button color="secondary" size="md" iconLeading={Plus} onClick={() => setIsCreating(true)} isDisabled={!r}>
                                 New menu
                             </Button>
@@ -124,6 +136,14 @@ export const RestaurantDetail = () => {
                         </div>
                     </div>
                 </div>
+            </div>
+
+            <div role="status">
+                {createdPromo?.restaurantId === restaurantId && (
+                    <p className="mt-6 rounded-lg bg-success-primary px-4 py-3 text-sm text-success-primary [overflow-wrap:anywhere]">
+                        Promo code <strong>{createdPromo.code}</strong> created.
+                    </p>
+                )}
             </div>
 
             <div className="mt-6 grid grid-cols-3 gap-3 sm:gap-4">
@@ -233,6 +253,13 @@ export const RestaurantDetail = () => {
                         }}
                     />
                     <CreateMenuModal isOpen={isCreating} onOpenChange={setIsCreating} restaurantName={r.name} onCreated={createAndAssign} />
+                    {promoRestaurantId === restaurantId && r.id === restaurantId && (
+                        <CreatePromoCodeModal
+                            fixedRestaurant={r}
+                            onClose={() => setPromoRestaurantId(undefined)}
+                            onCreated={(code) => setCreatedPromo({ code, restaurantId })}
+                        />
+                    )}
                 </>
             )}
         </>

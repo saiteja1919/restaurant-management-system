@@ -17,7 +17,7 @@ Takeaway and dine-in ordering, checkout, and payment recording are available in 
 | [Order history](features/orders.md#orders-view) | Backend and frontend list accessible orders across locations, with type and status filters and links to saved orders. Dine-in and takeaway orders share a per-location invoice sequence. |
 | [Checkout](features/checkout-and-payment.md) | Backend and frontend finalize takeaway and dine-in bills, record checkout attribution, and settle zero balances automatically. |
 | [Payment recording](features/checkout-and-payment.md) | Backend and frontend record single-method or split card, UPI, and cash payments for finalized bills. |
-| [Promo codes](features/promo-codes.md) | Backend and frontend support applying or clearing one flat discount code per in-progress order. Checkout locks the code and discount. |
+| [Promo codes](features/promo-codes.md) | Admins can create global or restaurant-specific flat and capped percentage discounts. Staff can apply one eligible code per in-progress order. Checkout locks the code and discount. |
 | [Meal subscriptions](features/subscriptions.md) | Planned. Monthly billing and payment. |
 | [Expenses](features/expenses.md) | Planned. Can be developed independently of checkout. |
 

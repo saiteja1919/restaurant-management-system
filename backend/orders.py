@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Literal
 
@@ -9,8 +10,10 @@ from pydantic import (
     BaseModel,
     BeforeValidator,
     ConfigDict,
+    Discriminator,
     Field,
     StringConstraints,
+    Tag,
     field_serializer,
     field_validator,
     with_config,
@@ -157,11 +160,25 @@ class OrderCheckoutInput(BaseModel):
     amount_due: _RupeeAmount | None = None
 
 
-class PromoCodeInput(BaseModel):
+def _validate_minimum_bill(amount: str) -> str:
+    if _rupees_to_paise(amount) > SQLITE_INTEGER_MAX:
+        raise ValueError("Minimum bill must be within the supported rupee range")
+    return amount
+
+
+_PromoMinimumBill = Annotated[_RupeeAmount, AfterValidator(_validate_minimum_bill)]
+
+
+class _PromoCodeInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     code: _NonblankText
+    restaurant_id: _PositiveInteger | None = None
+
+
+class FlatPromoCodeInput(_PromoCodeInput):
     discount: _RupeeAmount
+    minimum_bill: _PromoMinimumBill | None = None
 
     @field_validator("discount")
     @classmethod
@@ -169,6 +186,39 @@ class PromoCodeInput(BaseModel):
         if not 0 < _rupees_to_paise(discount) <= SQLITE_INTEGER_MAX:
             raise ValueError("Discount must be positive and within the supported rupee range")
         return discount
+
+
+class PercentagePromoCodeInput(_PromoCodeInput):
+    type: Literal["percentage"]
+    percentage: Annotated[str, StringConstraints(strict=True, pattern=r"^[0-9]+(?:\.[0-9]+)?$")]
+    minimum_bill: _PromoMinimumBill
+    maximum_discount: _RupeeAmount
+
+    @field_validator("percentage")
+    @classmethod
+    def validate_percentage(cls, percentage: str) -> str:
+        if not 0 < Decimal(percentage) <= 100:
+            raise ValueError("Percentage must be greater than 0 and at most 100")
+        return percentage
+
+    @field_validator("maximum_discount")
+    @classmethod
+    def validate_maximum_discount(cls, amount: str) -> str:
+        if not 0 < _rupees_to_paise(amount) <= SQLITE_INTEGER_MAX:
+            raise ValueError("Maximum discount must be positive and within the supported rupee range")
+        return amount
+
+
+def _promo_code_type(value: object) -> str:
+    if isinstance(value, dict):
+        return value.get("type", "flat")
+    return "percentage" if isinstance(value, PercentagePromoCodeInput) else "flat"
+
+
+PromoCodeInput = Annotated[
+    Annotated[FlatPromoCodeInput, Tag("flat")] | Annotated[PercentagePromoCodeInput, Tag("percentage")],
+    Discriminator(_promo_code_type),
+]
 
 
 class BillPromoUpdate(BaseModel):
@@ -363,7 +413,11 @@ class _PromoCodeRow(Base):
     __tablename__ = "promo_codes"
 
     code: Mapped[str] = mapped_column(primary_key=True)
+    # The fixed discount for a flat promo, or the discount cap for a percentage promo.
     discount_paise: Mapped[int] = mapped_column(BigInteger)
+    percentage: Mapped[str | None]
+    minimum_bill_paise: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    restaurant_id: Mapped[int | None] = mapped_column(ForeignKey("restaurants.id"))
 
 
 class _OrderPaymentRow(Base):
@@ -444,6 +498,22 @@ def migrate_abandonment_attribution(engine: Engine) -> None:
             connection.exec_driver_sql("ALTER TABLE orders ADD COLUMN abandoned_by_user_id INTEGER REFERENCES users(id)")
         if "abandoned_at" not in columns:
             connection.exec_driver_sql("ALTER TABLE orders ADD COLUMN abandoned_at DATETIME")
+
+
+def migrate_promo_codes(engine: Engine) -> None:
+    if engine.dialect.name != "sqlite":
+        return
+
+    with Session(engine) as session, session.begin():
+        lock_sqlite_writer(session)
+        connection = session.connection()
+        columns = {column["name"] for column in inspect(connection).get_columns("promo_codes")}
+        if "percentage" not in columns:
+            connection.exec_driver_sql("ALTER TABLE promo_codes ADD COLUMN percentage VARCHAR")
+        if "minimum_bill_paise" not in columns:
+            connection.exec_driver_sql("ALTER TABLE promo_codes ADD COLUMN minimum_bill_paise BIGINT NOT NULL DEFAULT 0")
+        if "restaurant_id" not in columns:
+            connection.exec_driver_sql("ALTER TABLE promo_codes ADD COLUMN restaurant_id INTEGER REFERENCES restaurants(id)")
 
 
 def migrate_order_invoice_numbers(engine: Engine) -> None:
@@ -954,17 +1024,45 @@ class OrderRepository:
             )
 
     def create_promo_code(self, promo: PromoCodeInput) -> PromoCodeInput:
+        row = _PromoCodeRow(
+            code=promo.code,
+            restaurant_id=promo.restaurant_id,
+            minimum_bill_paise=_rupees_to_paise(promo.minimum_bill) if promo.minimum_bill is not None else 0,
+        )
+        if isinstance(promo, PercentagePromoCodeInput):
+            row.discount_paise = _rupees_to_paise(promo.maximum_discount)
+            row.percentage = promo.percentage
+        else:
+            row.discount_paise = _rupees_to_paise(promo.discount)
+
         try:
             with Session(self._engine) as session, session.begin():
-                session.add(_PromoCodeRow(code=promo.code, discount_paise=_rupees_to_paise(promo.discount)))
+                if promo.restaurant_id is not None:
+                    lock_sqlite_writer(session)
+                    self._lock_restaurant(session, promo.restaurant_id)
+                session.add(row)
         except IntegrityError as error:
             raise OrderConflict("Promo code already exists") from error
         return promo
 
     @staticmethod
-    def _bill_amounts(order: _OrderRow, promo: _PromoCodeRow | None) -> BillAmounts:
+    def _bill_amounts(order: _OrderRow, promo: _PromoCodeRow | None, *, require_eligible: bool = False) -> BillAmounts:
         total_paise = sum(item.unit_price_paise * item.quantity for item in order.items if not item.removed)
-        discount_paise = min(total_paise, promo.discount_paise) if promo is not None else 0
+        discount_paise = 0
+        if promo is not None:
+            minimum = promo.minimum_bill_paise
+            if promo.percentage is None:
+                minimum = max(minimum, promo.discount_paise)
+            if total_paise >= minimum:
+                discount_paise = promo.discount_paise
+                if promo.percentage is not None:
+                    numerator, denominator = Decimal(promo.percentage).as_integer_ratio()
+                    denominator *= 100
+                    # Round half a paise up using exact integer arithmetic.
+                    percentage_discount = (total_paise * numerator + denominator // 2) // denominator
+                    discount_paise = min(percentage_discount, promo.discount_paise)
+            elif require_eligible:
+                raise InvalidPromoCode(f'Promo code "{promo.code}" requires a minimum bill of ₹{_format_rupees(minimum)}')
         return BillAmounts(
             code=promo.code if promo is not None else None,
             total=_format_rupees(total_paise),
@@ -979,9 +1077,12 @@ class OrderRepository:
             promo = session.get(_PromoCodeRow, code) if code is not None else None
             if code is not None and promo is None:
                 raise InvalidPromoCode("Unknown promo code")
+            if promo is not None and promo.restaurant_id not in (None, order.restaurant_id):
+                raise InvalidPromoCode(f'Promo code "{promo.code}" is unavailable at this restaurant')
 
+            amounts = self._bill_amounts(order, promo, require_eligible=True)
             order.promo_code = code
-            return self._bill_amounts(order, promo)
+            return amounts
 
     def record_payment(self, order_id: int, payment: OrderPaymentInput) -> OrderPayment:
         with Session(self._engine) as session, session.begin():
