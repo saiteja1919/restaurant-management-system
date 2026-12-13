@@ -142,7 +142,12 @@ export interface TakeawayOrder extends Order {
     table_number: null;
 }
 
-export type OrderListEntry = Pick<Order, "id" | "restaurant_id" | "type" | "status" | "invoice_number" | "table_number" | "customer_name"> & {
+export interface CheckoutAttribution {
+    checked_out_at: string | null;
+    checked_out_by?: string;
+}
+
+export type OrderListEntry = Pick<Order, "id" | "restaurant_id" | "type" | "status" | "invoice_number" | "table_number" | "customer_name"> & CheckoutAttribution & {
     created_at: string;
     settled: boolean;
 };
@@ -183,9 +188,12 @@ interface FinalizedBill {
     settled: boolean;
 }
 
-export interface OrderBilling extends FinalizedBill {
+export interface OrderBilling extends FinalizedBill, CheckoutAttribution {
+    abandoned_at: string | null;
+    abandoned_by?: string;
     status: OrderStatus;
     payment: Payment | null;
+    payments: PaymentInput[];
 }
 
 /** Server-side limit on entries per batch request. */
@@ -265,10 +273,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 async function addOrderItems(orderId: number, items: OrderLineInput[], onSaved: (count: number) => void) {
-    for (const item of items) {
-        await request<OrderLine>(`/orders/${orderId}/items`, { method: "POST", body: JSON.stringify(item) });
-        onSaved(1);
-    }
+    await request<OrderLine[]>(`/orders/${orderId}/items/batch`, { method: "POST", body: JSON.stringify({ items }) });
+    onSaved(items.length);
 }
 
 export const api = {
@@ -339,11 +345,12 @@ export const api = {
         request<TakeawayOrder>(`/restaurants/${restaurantId}/orders`, { method: "POST", body: JSON.stringify(input) }),
     getOrderByInvoice: (restaurantId: number, invoiceNumber: number) =>
         request<Order>(`/restaurants/${restaurantId}/orders/${invoiceNumber}`),
-    listOrders: (restaurantId: number, orderType: OrderType | undefined, orderStatus: OrderStatusFilter | undefined, page: number) => {
+    listOrders: (restaurantId: number | undefined, orderType: OrderType | undefined, orderStatus: OrderStatusFilter | undefined, page: number) => {
         const params = new URLSearchParams({ page: String(page) });
         if (orderType) params.set("order_type", orderType);
         if (orderStatus) params.set("order_status", orderStatus);
-        return request<OrderPage>(`/restaurants/${restaurantId}/orders?${params}`);
+        const path = restaurantId === undefined ? "/orders" : `/restaurants/${restaurantId}/orders`;
+        return request<OrderPage>(`${path}?${params}`);
     },
     getOrderBilling: (orderId: number) => request<OrderBilling>(`/orders/${orderId}/billing`),
     getOrderItemNames: (orderId: number) => request<Record<number, string>>(`/orders/${orderId}/menu-item-names`),
@@ -375,4 +382,6 @@ export const api = {
         request<FinalizedBill>(`/orders/${orderId}/checkout`, { method: "POST", body: JSON.stringify(checkout) }),
     recordOrderPayment: (orderId: number, payment: PaymentInput) =>
         request<Payment>(`/orders/${orderId}/payment`, { method: "POST", body: JSON.stringify(payment) }),
+    recordOrderSplitPayment: (orderId: number, payments: PaymentInput[]) =>
+        request<PaymentInput[]>(`/orders/${orderId}/payments`, { method: "POST", body: JSON.stringify({ payments }) }),
 };

@@ -6,6 +6,16 @@ Feature: Find and reopen saved orders from one place
     And Central has a dine-in order with invoice number 1 and a takeaway order with invoice number 2
     And Riverside has a takeaway order with invoice number 1
 
+  Scenario: See orders from all assigned locations
+    Given Uptown has an in-progress takeaway order
+    When I open Orders with All locations selected
+    Then I see orders from Central and Riverside, each labeled with its location
+    And I do not see Uptown's order
+    When I choose the Takeaway filter
+    Then I see only takeaway orders from Central and Riverside
+    When I open Riverside's invoice 1 and choose Back to orders
+    Then All locations and Takeaway are still selected
+
   Scenario: Filter a location's orders by type
     When I open Orders and select Central
     Then I see Central's invoices 2 and 1, newest first

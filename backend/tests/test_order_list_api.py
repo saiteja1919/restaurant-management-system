@@ -98,3 +98,45 @@ def test_list_orders_filters_and_pages_within_the_captains_location(client, sign
         response = captain.get(central_orders, params={"order_status": order_status})
         assert response.status_code == 200, response.text
         assert [order["id"] for order in response.json()["orders"]] == expected_ids
+
+
+def test_combined_order_list_uses_one_page_across_allocated_locations(client, sign_in):
+    menu_id = create_menu(client, "Lunch")
+    item = create_sandwich(client, menu_id, "99.50", "175.00")
+    central = assign_lunch_at_location(client, "Central", menu_id, table_count=1)
+    riverside = assign_lunch_at_location(client, "Riverside", menu_id)
+    uptown = assign_lunch_at_location(client, "Uptown", menu_id)
+    response = client.post(
+        "/users",
+        json={
+            "name": "Ravi",
+            "username": "ravi",
+            "password": PASSWORD,
+            "role": "captain",
+            "restaurant_ids": [central, riverside],
+        },
+    )
+    assert response.status_code == 201, response.text
+    captain = sign_in("ravi")
+    payload = {"items": [order_line(item["id"])]}
+    paths = [
+        f"/restaurants/{central}/tables/1/orders",
+        f"/restaurants/{central}/orders",
+        f"/restaurants/{riverside}/orders",
+        f"/restaurants/{uptown}/orders",
+    ]
+    for path in paths:
+        created = client.post(path, json=payload)
+        assert created.status_code == 201, created.text
+
+    response = captain.get("/orders", params={"limit": 2, "order_type": "takeaway", "order_status": "in_progress"})
+    assert response.status_code == 200, response.text
+    assert response.json()["has_more"] is False
+    assert [(order["restaurant_id"], order["invoice_number"]) for order in response.json()["orders"]] == [
+        (riverside, 1),
+        (central, 2),
+    ]
+    page = captain.get("/orders", params={"limit": 2, "page": 2}).json()
+    assert [(order["restaurant_id"], order["invoice_number"]) for order in page["orders"]] == [(central, 1)]
+    assert page["has_more"] is False
+    assert [order["restaurant_id"] for order in client.get("/orders").json()["orders"]] == [uptown, riverside, central, central]

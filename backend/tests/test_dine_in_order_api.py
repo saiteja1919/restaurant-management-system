@@ -107,6 +107,34 @@ def verify_order_items(captain, restaurant_id):
     assert {item["portion"] for item in response.json()["items"]} == {"Half", "Full"}
 
 
+def test_batch_additions_keep_separate_line_ids(client, dining_menu_id, sandwich):
+    restaurant_id = assign_lunch_at_location(client, "Central", dining_menu_id, table_count=2)
+    order = open_first_order(client, restaurant_id, sandwich)
+    items = [order_line(sandwich["id"], portion, 1) for portion in ("Half", "Full")]
+
+    response = client.post(f"/orders/{order['id']}/items/batch", json={"items": items})
+
+    assert response.status_code == 201, response.text
+    added = response.json()
+    assert [(line["portion"], line["quantity"], line["unit_price"]) for line in added] == [
+        ("Half", 1, "99.50"),
+        ("Full", 1, "175.00"),
+    ]
+    assert len({line["id"] for line in order["items"] + added}) == 3
+    assert get_order(client, order["id"])["items"] == order["items"] + added
+
+
+def test_invalid_batch_does_not_add_any_lines(client, dining_menu_id, sandwich):
+    restaurant_id = assign_lunch_at_location(client, "Central", dining_menu_id, table_count=2)
+    order = open_first_order(client, restaurant_id, sandwich)
+    items = [order_line(sandwich["id"], portion, 1) for portion in ("Half", "Unavailable")]
+
+    response = client.post(f"/orders/{order['id']}/items/batch", json={"items": items})
+
+    assert response.status_code == 422, response.text
+    assert get_order(client, order["id"])["items"] == order["items"]
+
+
 @given("the captain has placed a takeaway order at this location", target_fixture="takeaway_order")
 def place_takeaway_first(captain, restaurant_id, sandwich):
     return place_half_sandwich_order(captain, restaurant_id, sandwich, "Anjali Rao")
@@ -306,7 +334,9 @@ def record_discounted_payment(captain, order):
 @then(parsers.parse("billing details show the {status} order with 149.00 due"))
 def verify_unsettled_billing(captain, order, status):
     status = status.replace("-", "_")
-    assert billing_details(captain, order) == {
+    details = billing_details(captain, order)
+    assert (details.pop("checked_out_at") is not None) == (status == "checked_out")
+    assert details == {
         "order_id": order["id"],
         "status": status,
         "total": "199.00",
@@ -315,6 +345,8 @@ def verify_unsettled_billing(captain, order, status):
         "amount_due": "149.00",
         "settled": False,
         "payment": None,
+        "payments": [],
+        "abandoned_at": None,
     }
     assert get_order(captain, order["id"])["status"] == status
 
@@ -326,6 +358,7 @@ def verify_paid_billing(captain, order, sandwich):
     assert details["amount_due"] == "149.00"
     assert details["settled"] is True
     assert details["payment"] == {"order_id": order["id"], "method": "card", "amount": "149.00"}
+    assert details["payments"] == [{"method": "card", "amount": "149.00"}]
     names = captain.get(f"/orders/{order['id']}/menu-item-names")
     assert names.status_code == 200, names.text
     assert names.json() == {str(sandwich["id"]): sandwich["name"]}

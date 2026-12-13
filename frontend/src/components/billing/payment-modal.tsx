@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { BankNote01, CreditCard01, QrCode01, Wallet02 } from "@untitledui/icons";
 import { Button } from "@/components/base/buttons/button";
+import { Input } from "@/components/base/input/input";
 import { FormModal } from "@/components/feedback/form-modal";
 import { ApiError, type OrderBilling, type PaymentMethod, api } from "@/lib/api";
-import { formatRupees } from "@/lib/format";
+import { formatRupees, toPaise } from "@/lib/format";
 
 const methods = [
     { id: "card", label: "Card", icon: CreditCard01 },
@@ -21,16 +22,23 @@ interface PaymentModalProps {
 
 export const PaymentModal = ({ bill, orderLabel, onClose, onPaid, onConflict }: PaymentModalProps) => {
     const [method, setMethod] = useState<PaymentMethod>();
+    const [split, setSplit] = useState(false);
+    const [amounts, setAmounts] = useState<Record<PaymentMethod, string>>({ card: "", upi: "", cash: "" });
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [error, setError] = useState<string>();
     const amount = formatRupees(bill.amount_due);
+    const entries = methods.filter(({ id }) => amounts[id] !== "").map(({ id }) => ({ method: id, amount: amounts[id] }));
+    const validSplit = entries.length >= 2 && entries.every((entry) => /^\d+(?:\.\d{1,2})?$/.test(entry.amount) && toPaise(entry.amount) > 0)
+        && entries.reduce((sum, entry) => sum + toPaise(entry.amount), 0) === toPaise(bill.amount_due);
+    const canSubmit = (split ? validSplit : !!method) && bill.status === "checked_out" && !bill.settled;
 
     const submit = async () => {
-        if (!method || bill.status !== "checked_out" || bill.settled) return;
+        if (!canSubmit || isSubmitting) return;
         setIsSubmitting(true);
         setError(undefined);
         try {
-            await api.recordOrderPayment(bill.order_id, { method, amount: bill.amount_due });
+            if (split) await api.recordOrderSplitPayment(bill.order_id, entries);
+            else if (method) await api.recordOrderPayment(bill.order_id, { method, amount: bill.amount_due });
             onPaid();
             onClose();
         } catch (error) {
@@ -50,11 +58,18 @@ export const PaymentModal = ({ bill, orderLabel, onClose, onPaid, onConflict }: 
             description={orderLabel}
             submitLabel={`Record ${amount} received`}
             isSubmitting={isSubmitting}
-            isSubmitDisabled={!method || bill.status !== "checked_out" || bill.settled}
+            isSubmitDisabled={!canSubmit}
             error={error}
             onSubmit={submit}
         >
-            <div className="grid grid-cols-3 gap-2" role="group" aria-label="Payment method">
+            <div className="flex gap-2">
+                <Button color={!split ? "primary" : "secondary"} onClick={() => setSplit(false)} isDisabled={isSubmitting}>Single method</Button>
+                <Button color={split ? "primary" : "secondary"} onClick={() => setSplit(true)} isDisabled={isSubmitting}>Split payment</Button>
+            </div>
+            {split ? <div className="flex flex-col gap-3">
+                <p className="text-sm text-tertiary">Enter amounts for at least two methods. The total must equal {amount}.</p>
+                {methods.map((option) => <Input key={option.id} label={`${option.label} amount (₹)`} inputMode="decimal" value={amounts[option.id]} isDisabled={isSubmitting} onChange={(value) => setAmounts((current) => ({ ...current, [option.id]: value }))} />)}
+            </div> : <div className="grid grid-cols-3 gap-2" role="group" aria-label="Payment method">
                 {methods.map((option) => (
                     <Button
                         key={option.id}
@@ -67,7 +82,7 @@ export const PaymentModal = ({ bill, orderLabel, onClose, onPaid, onConflict }: 
                         {option.label}
                     </Button>
                 ))}
-            </div>
+            </div>}
         </FormModal>
     );
 };

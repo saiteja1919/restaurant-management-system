@@ -6,6 +6,8 @@
 
 The backend calculates the subtotal from saved unit prices and quantities and applies the current promo to determine the amount due. For a ₹199.00 subtotal and ₹50.00 discount, the client sends `{"order_total": "199.00", "amount_due": "149.00"}`. When the submitted amounts match, checkout saves `total`, `discount`, and `amount_due` on the `order_bills` row and sets the order to `checked_out` in the same transaction.
 
+The finalized bill also stores `checked_out_by_user_id` from the signed-in account and `checked_out_at` in UTC. A retry keeps the first successful checkout's user and timestamp. For bills finalized before attribution was added, both fields remain `NULL`.
+
 The `200` response includes `order_id`, billed `items`, the pre-discount `total`, `promo_code`, `discount`, `amount_due`, and `settled`. Monetary values use two decimal places. `settled` reports whether the bill was settled automatically at checkout because the amount due was zero. In that case, checkout completes without a payment request or record.
 
 Checkout locks the order details, active items, and promo code. A retry with matching amounts returns the original bill. A subtotal or amount due that differs from the backend calculation returns `409`. An abandoned order or an order with no active items also returns `409`. Missing required amounts or invalid amount strings return `422`.
@@ -20,9 +22,12 @@ The saved payment settles the bill. The order keeps its `checked_out` status. St
 
 For dine-in, a table stays occupied while its checked-out bill is unpaid. Recording payment or finalizing a zero-balance bill releases the table.
 
-Staff can view the current or finalized amounts for a dine-in order with `GET /orders/{order_id}/billing`. After checkout this read returns the saved bill amounts and any recorded payment. Its `settled` flag is true when payment has been recorded or checkout finalized a zero balance. The order stays locked for editing after checkout.
+Staff can view the current or finalized amounts with `GET /orders/{order_id}/billing`. After checkout this read returns the saved bill amounts and any recorded payment. Its `settled` flag is true when payment has been recorded or checkout finalized a zero balance. The order stays locked for editing after checkout.
+
+Staff can split the full amount across at least two of card, UPI, and cash in one submission to `POST /orders/{order_id}/payments`, for example `{"payments": [{"method": "cash", "amount": "50.00"}, {"method": "upi", "amount": "99.00"}]}`. Each method may appear once, amounts must be positive, and the sum must equal the finalized amount due. The whole allocation is saved atomically; a retry with the same allocation succeeds, and a different allocation returns `409`. The billing response includes a `payments` array for both split and single-method payments. The receipt shows the amount for each method.
+
+Both order lists and the billing read return `checked_out_at` for accessible orders. Admins also receive `checked_out_by`, the name of the user who finalized the bill, when known. Captain responses omit that field, and neither role receives the stored user ID. The Orders list, bill view, and receipt display the billing time when available.
 
 ## Deferred decisions
 
-- Split payments.
 - Taxes and service charges.

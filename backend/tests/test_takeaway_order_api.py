@@ -369,10 +369,19 @@ def verify_catalog_price(client, sandwich, price):
 
 
 @when(parsers.parse('captains mark that order as abandoned with reason "{reason}"'))
-@when(parsers.parse('captains edit the abandonment reason to "{reason}"'))
 def abandon_order(client, order, reason):
     response = client.post(f"/orders/{order['id']}/abandon", json={"reason": reason})
     assert response.status_code == 204, response.text
+
+
+@when(parsers.parse('captains try to change the abandonment reason to "{reason}"'), target_fixture="repeat_abandonment")
+def repeat_abandon_order(client, order, reason):
+    return client.post(f"/orders/{order['id']}/abandon", json={"reason": reason})
+
+
+@then("the repeated abandonment is rejected")
+def verify_repeat_abandonment(repeat_abandonment):
+    assert repeat_abandonment.status_code == 409
 
 
 @then("the saved order is abandoned and keeps its original invoice number")
@@ -610,6 +619,23 @@ def verify_promo_rejected(promo_update, status):
 @when("captains submit this payment", target_fixture="payment")
 def submit_payment(client, order, docstring):
     return client.post(f"/orders/{order['id']}/payment", json=json.loads(docstring))
+
+
+@when("captains record a split payment of ₹50.00 cash and ₹149.00 UPI", target_fixture="payment")
+def record_split_payment(client, order):
+    return client.post(f"/orders/{order['id']}/payments", json={"payments": [
+        {"method": "cash", "amount": "50.00"}, {"method": "upi", "amount": "149.00"},
+    ]})
+
+
+@then("the bill is settled with both split payment amounts")
+def verify_split_payment(client, order, payment):
+    assert payment.status_code == 200, payment.text
+    billing = client.get(f"/orders/{order['id']}/billing").json()
+    assert billing["settled"] is True
+    assert sorted(billing["payments"], key=lambda part: part["method"]) == [
+        {"method": "cash", "amount": "50.00"}, {"method": "upi", "amount": "149.00"},
+    ]
 
 
 @when(parsers.parse('captains record a "{method}" payment of ₹{amount}'), target_fixture="payment")

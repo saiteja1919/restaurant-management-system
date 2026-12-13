@@ -27,6 +27,7 @@ from sqlalchemy import (
     UniqueConstraint,
     and_,
     func,
+    inspect,
     or_,
     select,
 )
@@ -39,6 +40,7 @@ from restaurants import Restaurant, RestaurantMenuRepository
 
 if TYPE_CHECKING:
     from menus import MenuRepository
+    from users import UserRepository
 
 
 class OrderStatus(StrEnum):
@@ -80,6 +82,12 @@ class OrderItemInput(BaseModel):
 
 class OrderItemAddition(OrderItemInput):
     comment: _OptionalText = None
+
+
+class OrderItemBatchAddition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: Annotated[list[OrderItemAddition], Field(min_length=1)]
 
 
 class OrderItemRemoval(BaseModel):
@@ -183,6 +191,19 @@ class OrderPaymentInput(BaseModel):
         return amount
 
 
+class SplitPaymentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    payments: Annotated[list[OrderPaymentInput], Field(min_length=2, max_length=3)]
+
+    @field_validator("payments")
+    @classmethod
+    def unique_methods(cls, payments: list[OrderPaymentInput]) -> list[OrderPaymentInput]:
+        if len({payment.method for payment in payments}) != len(payments):
+            raise ValueError("Each payment method can only be used once")
+        return payments
+
+
 class OrderItem(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -218,7 +239,12 @@ class OrderSummary(BaseModel):
     created_at: _OrderTimestamp
 
 
-class OrderListEntry(OrderSummary):
+class CheckoutDetails(BaseModel):
+    checked_out_at: _OrderTimestamp | None
+    checked_out_by: str | None = None
+
+
+class OrderListEntry(OrderSummary, CheckoutDetails):
     settled: bool
 
 
@@ -267,7 +293,7 @@ class TableOrderSummary(BaseModel):
     total: str
 
 
-class OrderBilling(BaseModel):
+class OrderBilling(CheckoutDetails):
     order_id: int
     status: OrderStatus
     total: str
@@ -276,6 +302,9 @@ class OrderBilling(BaseModel):
     amount_due: str
     settled: bool
     payment: OrderPayment | None
+    payments: list[OrderPaymentInput] = []
+    abandoned_at: _OrderTimestamp | None = None
+    abandoned_by: str | None = None
 
 
 class _OrderRow(Base):
@@ -312,6 +341,8 @@ class _OrderRow(Base):
     customer_email: Mapped[str | None]
     promo_code: Mapped[str | None] = mapped_column(ForeignKey("promo_codes.code"))
     abandonment_reason: Mapped[str | None]
+    abandoned_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    abandoned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     items: Mapped[list[_OrderItemRow]] = relationship(order_by="_OrderItemRow.id")
     bill: Mapped[_OrderBillRow | None] = relationship()
@@ -324,6 +355,8 @@ class _OrderBillRow(Base):
     total: Mapped[str]
     discount: Mapped[str]
     amount_due: Mapped[str]
+    checked_out_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    checked_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class _PromoCodeRow(Base):
@@ -350,6 +383,14 @@ class _OrderPaymentRow(Base):
     amount: Mapped[str]
 
 
+class _SplitPaymentRow(Base):
+    __tablename__ = "order_payment_parts"
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("order_payments.order_id"), primary_key=True)
+    method: Mapped[str] = mapped_column(primary_key=True)
+    amount: Mapped[str]
+
+
 class _OrderItemRow(Base):
     __tablename__ = "order_items"
     __table_args__ = (
@@ -373,6 +414,36 @@ class _RestaurantInvoiceCounterRow(Base):
 
     restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"), primary_key=True)
     last_invoice_number: Mapped[int] = mapped_column(BigInteger)
+
+
+def migrate_checkout_attribution(engine: Engine) -> None:
+    """Add attribution columns while preserving previously finalized bills."""
+    if engine.dialect.name != "sqlite":
+        return
+
+    with Session(engine) as session, session.begin():
+        lock_sqlite_writer(session)
+        connection = session.connection()
+        columns = {column["name"] for column in inspect(connection).get_columns("order_bills")}
+        if "checked_out_by_user_id" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE order_bills ADD COLUMN checked_out_by_user_id INTEGER REFERENCES users(id)"
+            )
+        if "checked_out_at" not in columns:
+            connection.exec_driver_sql("ALTER TABLE order_bills ADD COLUMN checked_out_at DATETIME")
+
+
+def migrate_abandonment_attribution(engine: Engine) -> None:
+    if engine.dialect.name != "sqlite":
+        return
+    with Session(engine) as session, session.begin():
+        lock_sqlite_writer(session)
+        connection = session.connection()
+        columns = {column["name"] for column in inspect(connection).get_columns("orders")}
+        if "abandoned_by_user_id" not in columns:
+            connection.exec_driver_sql("ALTER TABLE orders ADD COLUMN abandoned_by_user_id INTEGER REFERENCES users(id)")
+        if "abandoned_at" not in columns:
+            connection.exec_driver_sql("ALTER TABLE orders ADD COLUMN abandoned_at DATETIME")
 
 
 def migrate_order_invoice_numbers(engine: Engine) -> None:
@@ -510,9 +581,10 @@ def reject_active_menu_item_changes(session: Session, item_names: dict[int, str]
 
 
 class OrderRepository:
-    def __init__(self, engine: Engine, menus: MenuRepository) -> None:
+    def __init__(self, engine: Engine, menus: MenuRepository, users: UserRepository) -> None:
         self._engine = engine
         self._menus = menus
+        self._users = users
 
     @staticmethod
     def _next_invoice_number(session: Session, restaurant_id: int) -> int:
@@ -619,7 +691,14 @@ class OrderRepository:
         return self._load_order(query)
 
     def list_orders(
-        self, restaurant_id: int, order_type: OrderType | None, order_status: OrderStatusFilter | None, page: int, limit: int
+        self,
+        restaurant_ids: list[int] | None,
+        order_type: OrderType | None,
+        order_status: OrderStatusFilter | None,
+        page: int,
+        limit: int,
+        *,
+        include_biller: bool = False,
     ) -> OrderPage:
         settled = or_(
             _OrderPaymentRow.order_id.is_not(None),
@@ -635,15 +714,20 @@ class OrderRepository:
                 _OrderRow.table_number,
                 _OrderRow.customer_name,
                 _OrderRow.created_at,
+                _OrderBillRow.checked_out_at,
                 settled.label("settled"),
             )
             .outerjoin(_OrderBillRow, _OrderBillRow.order_id == _OrderRow.id)
             .outerjoin(_OrderPaymentRow, _OrderPaymentRow.order_id == _OrderRow.id)
-            .where(_OrderRow.restaurant_id == restaurant_id)
-            .order_by(_OrderRow.invoice_number.desc())
             .offset((page - 1) * limit)
             .limit(limit + 1)
         )
+        if restaurant_ids is not None:
+            query = query.where(_OrderRow.restaurant_id.in_(restaurant_ids))
+        if restaurant_ids is not None and len(restaurant_ids) == 1:
+            query = query.order_by(_OrderRow.invoice_number.desc())
+        else:
+            query = query.order_by(_OrderRow.created_at.desc(), _OrderRow.id.desc())
         if order_type:
             query = query.where(_OrderRow.type == order_type)
         if order_status in ("awaiting_payment", "settled"):
@@ -653,12 +737,21 @@ class OrderRepository:
             )
         elif order_status is not None:
             query = query.where(_OrderRow.status == order_status)
+        if include_biller:
+            query = query.add_columns(_OrderBillRow.checked_out_by_user_id)
         with Session(self._engine) as session:
             rows = session.execute(query).mappings().all()
-            return OrderPage(
-                orders=[OrderListEntry.model_validate(row) for row in rows[:limit]],
-                has_more=len(rows) > limit,
-            )
+        page_rows = rows[:limit]
+        entries = [OrderListEntry.model_validate(row) for row in page_rows]
+        if include_biller:
+            user_ids = {row["checked_out_by_user_id"] for row in page_rows if row["checked_out_by_user_id"] is not None}
+            if user_ids:
+                names = self._users.get_names(user_ids)
+                for row, entry in zip(page_rows, entries):
+                    name = names.get(row["checked_out_by_user_id"])
+                    if name is not None:
+                        entry.checked_out_by = name
+        return OrderPage(orders=entries, has_more=len(rows) > limit)
 
     def get_current_table_order(self, restaurant_id: int, table_number: int) -> Order:
         if not (1 <= restaurant_id <= SQLITE_INTEGER_MAX and 1 <= table_number <= SQLITE_INTEGER_MAX):
@@ -684,7 +777,7 @@ class OrderRepository:
                 for order in session.scalars(query).unique()
             ]
 
-    def get_order_billing(self, order_id: int) -> OrderBilling:
+    def get_order_billing(self, order_id: int, *, include_biller: bool = False) -> OrderBilling:
         query = (
             self._order_query(order_id)
             .add_columns(_PromoCodeRow, _OrderPaymentRow)
@@ -697,17 +790,34 @@ class OrderRepository:
             if result is None:
                 raise OrderResourceNotFound("Order not found")
             order, promo, payment = result
-            amounts = order.bill or self._bill_amounts(order, promo)
-            return OrderBilling(
+            parts = list(session.scalars(select(_SplitPaymentRow).where(_SplitPaymentRow.order_id == order_id)))
+            bill = order.bill
+            amounts = bill or self._bill_amounts(order, promo)
+            billing = OrderBilling(
                 order_id=order.id,
                 status=order.status,
                 total=amounts.total,
                 promo_code=order.promo_code,
                 discount=amounts.discount,
                 amount_due=amounts.amount_due,
-                settled=payment is not None or (order.bill is not None and amounts.amount_due == "0.00"),
-                payment=OrderPayment.model_validate(payment) if payment is not None else None,
+                settled=payment is not None or (bill is not None and amounts.amount_due == "0.00"),
+                payment=OrderPayment.model_validate(payment) if payment is not None and not parts else None,
+                payments=[OrderPaymentInput(method=part.method, amount=part.amount) for part in parts]
+                if parts else ([OrderPaymentInput(method=payment.method, amount=payment.amount)] if payment else []),
+                checked_out_at=bill.checked_out_at if bill is not None else None,
+                abandoned_at=order.abandoned_at,
             )
+            biller_id = bill.checked_out_by_user_id if include_biller and bill is not None else None
+            abandoned_by_id = order.abandoned_by_user_id if include_biller else None
+        if biller_id is not None:
+            name = self._users.get_names([biller_id]).get(biller_id)
+            if name is not None:
+                billing.checked_out_by = name
+        if abandoned_by_id is not None:
+            name = self._users.get_names([abandoned_by_id]).get(abandoned_by_id)
+            if name is not None:
+                billing.abandoned_by = name
+        return billing
 
     def _load_order(self, query: Select[tuple[_OrderRow]]) -> Order:
         query = query.options(joinedload(_OrderRow.items.and_(_OrderItemRow.removed.is_(False))))
@@ -746,16 +856,22 @@ class OrderRepository:
             order.table_number = table_number
 
     def add_item(self, order_id: int, item: OrderItemAddition) -> OrderItem:
+        return self.add_items(order_id, [item])[0]
+
+    def add_items(self, order_id: int, items: list[OrderItemAddition]) -> list[OrderItem]:
         with Session(self._engine) as session, session.begin():
             order = self._lock_in_progress_order(session, order_id)
             self._lock_restaurant(session, order.restaurant_id)
-            prices = self._menus.lock_order_prices(session, order.restaurant_id, {item.menu_item_id})
-            row = self._make_order_item(item, prices)
-            row.order_id = order.id
-            row.comment = item.comment
-            session.add(row)
+            prices = self._menus.lock_order_prices(session, order.restaurant_id, {item.menu_item_id for item in items})
+            rows = []
+            for item in items:
+                row = self._make_order_item(item, prices)
+                row.order_id = order.id
+                row.comment = item.comment
+                rows.append(row)
+            session.add_all(rows)
             session.flush()
-            return OrderItem.model_validate(row)
+            return [OrderItem.model_validate(row) for row in rows]
 
     @staticmethod
     def _get_item(session: Session, order_id: int, line_id: int) -> _OrderItemRow:
@@ -783,15 +899,19 @@ class OrderRepository:
                 item.removed = True
                 item.removal_comment = comment
 
-    def abandon_order(self, order_id: int, reason: str) -> None:
+    def abandon_order(self, order_id: int, reason: str, *, user_id: int) -> None:
         with Session(self._engine) as session, session.begin():
             order = self._lock_order(session, order_id)
-            if order.status not in (OrderStatus.IN_PROGRESS, OrderStatus.ABANDONED):
+            if order.status != OrderStatus.IN_PROGRESS:
                 raise OrderConflict("Order is no longer in progress")
             order.status = OrderStatus.ABANDONED
             order.abandonment_reason = reason
+            order.abandoned_by_user_id = user_id
+            order.abandoned_at = datetime.now(UTC)
 
-    def checkout_order(self, order_id: int, order_total: str, amount_due: str | None = None) -> OrderBill:
+    def checkout_order(
+        self, order_id: int, order_total: str, amount_due: str | None = None, *, user_id: int
+    ) -> OrderBill:
         with Session(self._engine) as session, session.begin():
             order = self._lock_order(session, order_id)
             if order.status not in (OrderStatus.IN_PROGRESS, OrderStatus.CHECKED_OUT):
@@ -818,6 +938,8 @@ class OrderRepository:
                 raise OrderConflict(f"Submitted amount due does not match the amount due of {bill.amount_due}")
 
             if first_checkout:
+                bill.checked_out_by_user_id = user_id
+                bill.checked_out_at = datetime.now(UTC)
                 order.bill = bill
                 order.status = OrderStatus.CHECKED_OUT
 
@@ -870,6 +992,8 @@ class OrderRepository:
 
             saved = session.get(_OrderPaymentRow, order_id)
             if saved is not None:
+                if session.scalar(select(_SplitPaymentRow.order_id).where(_SplitPaymentRow.order_id == order_id)) is not None:
+                    raise OrderConflict("A different payment is already recorded for this bill")
                 if (saved.method, saved.amount) != (payment.method, payment.amount):
                     raise OrderConflict("A different payment is already recorded for this bill")
                 return OrderPayment.model_validate(saved)
@@ -880,3 +1004,22 @@ class OrderRepository:
             saved = _OrderPaymentRow(order_id=order_id, method=payment.method, amount=payment.amount)
             session.add(saved)
             return OrderPayment.model_validate(saved)
+
+    def record_split_payment(self, order_id: int, payment: SplitPaymentInput) -> list[OrderPaymentInput]:
+        with Session(self._engine) as session, session.begin():
+            order = self._lock_order(session, order_id)
+            if order.status != OrderStatus.CHECKED_OUT or order.bill is None:
+                raise OrderConflict("Order has no finalized bill")
+            saved = session.get(_OrderPaymentRow, order_id)
+            if saved is not None:
+                parts = list(session.scalars(select(_SplitPaymentRow).where(_SplitPaymentRow.order_id == order_id)))
+                existing = {part.method: part.amount for part in parts} if parts else {saved.method: saved.amount}
+                if existing != {part.method: part.amount for part in payment.payments}:
+                    raise OrderConflict("A different payment is already recorded for this bill")
+                return payment.payments
+            if sum(_rupees_to_paise(part.amount) for part in payment.payments) != _rupees_to_paise(order.bill.amount_due):
+                raise OrderConflict(f"Submitted amount does not match the amount due of {order.bill.amount_due}")
+            session.add(_OrderPaymentRow(order_id=order_id, method=payment.payments[0].method, amount=payment.payments[0].amount))
+            session.flush()
+            session.add_all(_SplitPaymentRow(order_id=order_id, method=part.method, amount=part.amount) for part in payment.payments)
+            return payment.payments
