@@ -10,7 +10,7 @@ Takeaway and dine-in ordering, checkout, and payment recording are available in 
 | :--- | :--- |
 | [Restaurant setup](features/restaurants.md) | Backend and frontend implemented |
 | [Menu setup and restaurant assignment](features/menus.md) | Backend and frontend implemented |
-| [Menu items and portion prices](features/menus.md) | Backend and frontend support item creation, editing, discontinuation, and restoration. |
+| [Menu items and portion prices](features/menus.md) | Backend and frontend support item creation, editing, discontinuation, and restoration. Each restaurant can change an item on a shared menu for itself (name, category, description, image, prices) and mark it available, out of stock, or discontinued there. |
 | [Menu item CSV import and export](frontend/README.md#bulk-menu-items-csv) | Frontend supports CSV import and export. The backend saves imported items in a single batch. |
 | [Takeaway orders](features/orders.md#takeaway-screen) | Staff can start and edit orders with optional customer details, look up invoices, and reopen in-progress or awaiting-payment orders from the location's pending list. |
 | [Dine-in orders](features/orders.md#dine-in-tables) | Staff can take orders by table, see running subtotals on occupied tables, and transfer in-progress orders within the same location. Unpaid bills keep their tables occupied. |
