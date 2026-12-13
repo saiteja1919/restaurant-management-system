@@ -57,24 +57,27 @@ const ItemPrices = ({ prices, own, className }: { prices: MenuItem["prices"]; ow
     <div className={cx("flex flex-wrap gap-1.5", className)}>
         {Object.entries(own?.prices ?? prices).map(([label, amount]) => {
             const isOwn = own && label in own.price_overrides;
+            const previousPrice = own?.menu_values.prices[label];
             return (
                 <span
                     key={label}
                     title={
                         isOwn
-                            ? label in own.menu_values.prices
-                                ? `Menu price ${formatRupees(own.menu_values.prices[label])}`
+                            ? previousPrice !== undefined
+                                ? `Menu price ${formatRupees(previousPrice)}`
                                 : "Sold only at this restaurant"
                             : undefined
                     }
                     className={cx(
                         "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs ring-1 ring-inset",
-                        isOwn ? "bg-brand-primary ring-brand" : "bg-secondary ring-secondary",
+                        isOwn ? "bg-primary ring-brand" : "bg-secondary ring-secondary",
                     )}
                 >
-                    {label !== "standard" && <span className="text-tertiary">{label}</span>}
-                    <span className={cx("font-semibold tabular-nums", isOwn ? "text-brand-secondary" : "text-primary")}>{formatRupees(amount)}</span>
-                    {isOwn && <span className="text-tertiary tabular-nums line-through">{formatRupees(own.menu_values.prices[label])}</span>}
+                    {label !== "standard" && <span className={isOwn ? "text-primary" : "text-tertiary"}>{label}</span>}
+                    <span className="font-semibold text-primary tabular-nums">{formatRupees(amount)}</span>
+                    {isOwn && previousPrice !== undefined && (
+                        <span className="text-tertiary tabular-nums line-through">{formatRupees(previousPrice)}</span>
+                    )}
                 </span>
             );
         })}
