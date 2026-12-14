@@ -32,7 +32,6 @@ These capabilities are implemented on the source branch and await integration wi
 
 - **Admin accounting dashboard and reporting API** with payment history, filters for restaurant, payment method, and date, and totals.
 - **Billing audit and receipt details** including reusable customer records, item name snapshots, who opened each order, quantity changes with staff and timestamps, who recorded each payment and when, and optional UPI references.
-- **Occupied-table count guard** to prevent reducing the table count below an occupied table number. The current grid keeps affected occupied tables visible until their orders close.
 
 ## Users
 

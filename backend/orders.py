@@ -39,7 +39,7 @@ from sqlalchemy.orm import Mapped, Session, joinedload, mapped_column, relations
 from typing_extensions import TypedDict
 
 from database import Base, SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN, lock_sqlite_writer
-from restaurants import Restaurant, RestaurantMenuRepository
+from restaurants import Restaurant, RestaurantMenuRepository, TableNameRow
 
 if TYPE_CHECKING:
     from menus import MenuRepository
@@ -297,6 +297,7 @@ class CheckoutDetails(BaseModel):
 
 class OrderListEntry(OrderSummary, CheckoutDetails):
     settled: bool
+    table_name: str | None = None
 
 
 class OrderPage(BaseModel):
@@ -648,6 +649,21 @@ def active_orders_query() -> Select[tuple[_OrderRow]]:
     )
 
 
+def _current_table_orders(restaurant_id: int) -> Select[tuple[_OrderRow]]:
+    return active_orders_query().where(
+        _OrderRow.restaurant_id == restaurant_id,
+        _OrderRow.table_number.is_not(None),
+    )
+
+
+def occupied_table_numbers(session: Session, restaurant_id: int) -> set[int]:
+    return set(session.scalars(_current_table_orders(restaurant_id).with_only_columns(_OrderRow.table_number)))
+
+
+def highest_ordered_table(session: Session, restaurant_id: int) -> int:
+    return session.scalar(select(func.max(_OrderRow.table_number)).where(_OrderRow.restaurant_id == restaurant_id)) or 0
+
+
 def reject_active_menu_item_changes(session: Session, item_names: dict[int, str]) -> None:
     if not item_names:
         return
@@ -711,22 +727,15 @@ class OrderRepository:
             raise OrderResourceNotFound("Restaurant not found")
         return restaurant
 
-    @staticmethod
-    def _current_table_orders(restaurant_id: int) -> Select[tuple[_OrderRow]]:
-        return active_orders_query().where(
-            _OrderRow.restaurant_id == restaurant_id,
-            _OrderRow.table_number.is_not(None),
-        )
-
     def _require_available_table(
         self, session: Session, restaurant: Restaurant, table_number: int, moving_order_id: int | None = None
     ) -> None:
-        if not 1 <= table_number <= restaurant.table_count:
-            raise InvalidTableNumber("Table number is outside the restaurant's table count")
+        if not RestaurantMenuRepository.table_is_configured(session, restaurant, table_number):
+            raise InvalidTableNumber("Table is not configured for this restaurant")
 
         # Creation and transfers both hold the restaurant lock before checking availability.
         query = (
-            self._current_table_orders(restaurant.id)
+            _current_table_orders(restaurant.id)
             .where(_OrderRow.table_number == table_number)
             .with_only_columns(_OrderRow.id)
         )
@@ -798,10 +807,15 @@ class OrderRepository:
                 _OrderRow.status,
                 _OrderRow.invoice_number,
                 _OrderRow.table_number,
+                TableNameRow.name.label("table_name"),
                 _OrderRow.customer_name,
                 _OrderRow.created_at,
                 _OrderBillRow.checked_out_at,
                 settled.label("settled"),
+            )
+            .outerjoin(
+                TableNameRow,
+                and_(TableNameRow.restaurant_id == _OrderRow.restaurant_id, TableNameRow.table_number == _OrderRow.table_number),
             )
             .outerjoin(_OrderBillRow, _OrderBillRow.order_id == _OrderRow.id)
             .outerjoin(_OrderPaymentRow, _OrderPaymentRow.order_id == _OrderRow.id)
@@ -842,12 +856,12 @@ class OrderRepository:
     def get_current_table_order(self, restaurant_id: int, table_number: int) -> Order:
         if not (1 <= restaurant_id <= SQLITE_INTEGER_MAX and 1 <= table_number <= SQLITE_INTEGER_MAX):
             raise OrderResourceNotFound("Order not found")
-        query = self._current_table_orders(restaurant_id).where(_OrderRow.table_number == table_number)
+        query = _current_table_orders(restaurant_id).where(_OrderRow.table_number == table_number)
         return self._load_order(query)
 
     def list_current_table_orders(self, restaurant_id: int) -> list[TableOrderSummary]:
         query = (
-            self._current_table_orders(restaurant_id)
+            _current_table_orders(restaurant_id)
             .options(joinedload(_OrderRow.items.and_(_OrderItemRow.removed.is_(False))))
             .order_by(_OrderRow.table_number)
         )

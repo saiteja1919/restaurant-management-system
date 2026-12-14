@@ -9,6 +9,11 @@ export interface Restaurant {
 
 export type RestaurantInput = Omit<Restaurant, "id">;
 
+export interface TableLayout {
+    ranges: [first: number, last: number][];
+    names: Partial<Record<number, string>>;
+}
+
 export interface Menu {
     id: number;
     name: string;
@@ -148,6 +153,7 @@ export interface CheckoutAttribution {
 }
 
 export type OrderListEntry = Pick<Order, "id" | "restaurant_id" | "type" | "status" | "invoice_number" | "table_number" | "customer_name"> & CheckoutAttribution & {
+    table_name: string | null;
     created_at: string;
     settled: boolean;
 };
@@ -302,7 +308,13 @@ export const api = {
     listRestaurants: () => request<Restaurant[]>("/restaurants"),
     getRestaurant: (id: number) => request<Restaurant>(`/restaurants/${id}`),
     createRestaurant: (input: RestaurantInput) => request<Restaurant>("/restaurants", { method: "POST", body: JSON.stringify(input) }),
-    updateRestaurant: (id: number, input: RestaurantInput) => request<Restaurant>(`/restaurants/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+    updateRestaurant: (id: number, input: RestaurantInput & { remove_tables?: number[] }) =>
+        request<Restaurant>(`/restaurants/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+    getTableLayout: (restaurantId: number) => request<TableLayout>(`/restaurants/${restaurantId}/tables`),
+    renameTable: (restaurantId: number, tableNumber: number, name: string | null) =>
+        request<void>(`/restaurants/${restaurantId}/tables/${tableNumber}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+    deleteTable: (restaurantId: number, tableNumber: number) =>
+        request<void>(`/restaurants/${restaurantId}/tables/${tableNumber}`, { method: "DELETE" }),
 
     listMenus: () => request<Menu[]>("/menus"),
     createMenu: (input: MenuInput) => request<Menu>("/menus", { method: "POST", body: JSON.stringify(input) }),

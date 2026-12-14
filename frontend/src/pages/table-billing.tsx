@@ -6,6 +6,7 @@ import { Button } from "@/components/base/buttons/button";
 import { ButtonUtility } from "@/components/base/buttons/button-utility";
 import { Input } from "@/components/base/input/input";
 import { InputNumber } from "@/components/base/input/input-number";
+import { NativeSelect } from "@/components/base/select/select-native";
 import { CheckoutDetails } from "@/components/billing/checkout-details";
 import { PaymentModal } from "@/components/billing/payment-modal";
 import { PromoCodePicker } from "@/components/billing/promo-code-picker";
@@ -13,9 +14,10 @@ import { RemoveItemModal } from "@/components/billing/remove-item-modal";
 import { ErrorBanner, InlineError } from "@/components/feedback/error-banner";
 import { FormModal } from "@/components/feedback/form-modal";
 import { PageHeader } from "@/components/layout/page-header";
-import { type Order, type OrderBilling, type OrderLine, type RestaurantMenuItem, api } from "@/lib/api";
+import { type Order, type OrderBilling, type OrderLine, type RestaurantMenuItem, type TableLayout, api } from "@/lib/api";
 import { formatRupees, fromPaise, plural, toPaise } from "@/lib/format";
 import { type OrderItemSummary, summarizeOrderItems } from "@/lib/order-items";
+import { tableLabel, tableNumbers, tableOptionLabel } from "@/lib/tables";
 import { useAsync } from "@/lib/use-async";
 import { cx } from "@/utils/cx";
 import { TakeawayOrderLookup } from "./takeaway-orders";
@@ -35,13 +37,15 @@ const STOCK_REFRESH_MS = 30_000;
 const lineTotal = (item: OrderItemSummary) => fromPaise(toPaise(item.unitPrice) * item.quantity);
 const paymentLabels = { card: "Card", upi: "UPI", cash: "Cash" };
 
-const invoiceLabel = (order: Order) => `${order.table_number === null ? "Takeaway" : `Table ${order.table_number}`} · Invoice #${order.invoice_number}`;
+const invoiceLabel = (order: Order, layout?: TableLayout) =>
+    `${order.table_number === null ? "Takeaway" : tableLabel(order.table_number, layout)} · Invoice #${order.invoice_number}`;
 
-const Receipt = ({ order, items, bill, itemName, backHref, backLabel }: {
+const Receipt = ({ order, items, bill, itemName, label, backHref, backLabel }: {
     order: Order;
     items: OrderItemSummary[];
     bill: OrderBilling;
     itemName: (id: number) => string;
+    label: string;
     backHref: string;
     backLabel: string;
 }) => (
@@ -50,7 +54,7 @@ const Receipt = ({ order, items, bill, itemName, backHref, backLabel }: {
             <CheckCircle className="size-10 text-fg-success-primary" aria-hidden="true" />
             <h1 className="text-xl font-semibold text-primary">{bill.payments.length ? `${formatRupees(bill.amount_due)} received` : "Order settled"}</h1>
             <p className="text-sm text-tertiary">{bill.payments.length ? bill.payments.map((payment) => `${paymentLabels[payment.method]}: ${formatRupees(payment.amount)}`).join(" · ") : "Zero balance"}</p>
-            <p className="text-sm text-tertiary">{invoiceLabel(order)}</p>
+            <p className="text-sm text-tertiary">{label}</p>
             <CheckoutDetails checkout={bill} />
             <p className="text-sm text-tertiary">{[order.customer_name, order.customer_phone, order.customer_email].filter(Boolean).join(" · ")}</p>
         </div>
@@ -122,14 +126,16 @@ const OrderActionModal = ({
     action,
     order,
     bill,
-    tableCount,
+    layout,
+    reloadLayout,
     onClose,
     onSaved,
 }: {
     action: OrderAction;
     order: Order;
     bill: OrderBilling;
-    tableCount: number;
+    layout?: TableLayout;
+    reloadLayout: () => Promise<void>;
     onClose: () => void;
     onSaved: (destination: number) => void;
 }) => {
@@ -139,9 +145,15 @@ const OrderActionModal = ({
     const [value, setValue] = useState(action === "promo" ? (bill.promo_code ?? "") : "");
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [error, setError] = useState<string>();
+    const current = useAsync(
+        async () => action === "transfer" ? api.listCurrentTableOrders(order.restaurant_id) : undefined,
+        [action, order.restaurant_id],
+    );
+    const occupied = new Set(current.data?.map((bill) => bill.table_number));
+    const destinations = action === "transfer" ? tableNumbers(layout).filter((number) => number !== order.table_number) : [];
     const destination = Number(value);
     const title = actionTitles[action];
-    const validDestination = Number.isInteger(destination) && destination >= 1 && destination <= tableCount && destination !== order.table_number;
+    const validDestination = !!current.data && !current.isLoading && !current.error && destinations.includes(destination) && !occupied.has(destination);
     const invalid = action === "transfer" ? !validDestination : action === "abandon" && !value.trim();
 
     const submit = async () => {
@@ -171,6 +183,7 @@ const OrderActionModal = ({
             onClose();
         } catch (error) {
             setError((error as Error).message);
+            if (action === "transfer") void Promise.all([current.reload(), reloadLayout()]);
         } finally {
             setIsSubmitting(false);
         }
@@ -198,7 +211,23 @@ const OrderActionModal = ({
             )}
             {action === "promo" && <PromoCodePicker orderId={order.id} value={value} isDisabled={isSubmitting} onChange={setValue} />}
             {action === "transfer" && (
-                <Input label="Destination table" inputMode="numeric" hint={`Choose a free table from 1 to ${tableCount}.`} value={value} onChange={setValue} />
+                <>
+                    <NativeSelect
+                        label="Destination table"
+                        value={value}
+                        disabled={current.isLoading || !!current.error || isSubmitting}
+                        options={[
+                            { label: current.isLoading ? "Loading tables…" : "Choose a free table", value: "" },
+                            ...destinations.map((number) => ({
+                                label: `${tableOptionLabel(number, layout)}${occupied.has(number) ? " · Occupied" : ""}`,
+                                value: String(number),
+                                disabled: occupied.has(number),
+                            })),
+                        ]}
+                        onChange={(event) => setValue(event.currentTarget.value)}
+                    />
+                    {current.error && <ErrorBanner error={current.error} onRetry={current.reload} />}
+                </>
             )}
             {action === "abandon" && <Input isRequired label="Reason" value={value} onChange={setValue} />}
         </FormModal>
@@ -273,11 +302,15 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
     const backLabel = fromOrders ? "Back to orders" : isTakeaway && !isNewTakeaway ? "Takeaway orders" : "All tables";
 
     const restaurant = useAsync(() => api.getRestaurant(restaurantId), [restaurantId]);
+    const tableLayout = useAsync(
+        async () => table === undefined ? undefined : api.getTableLayout(restaurantId),
+        [restaurantId, table],
+    );
     const menu = useAsync(() => api.listRestaurantMenuItems(restaurantId), [restaurantId]);
     useEffect(() => {
-        const timer = setInterval(() => void menu.reload(), STOCK_REFRESH_MS);
+        const timer = setInterval(() => void Promise.all([menu.reload(), tableLayout.reload()]), STOCK_REFRESH_MS);
         return () => clearInterval(timer);
-    }, [menu.reload]);
+    }, [menu.reload, tableLayout.reload]);
     const [stockChanging, setStockChanging] = useState<number>();
     const active = useAsync(async () => {
         if (table === undefined) {
@@ -316,7 +349,9 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
     const bill = active.data?.bill;
     const orderItems = summarizeOrderItems(order?.items ?? []);
     const r = restaurant.data;
-    const isKnownOrderContext = !!r && (!!order || isNewTakeaway || (table !== undefined && Number.isInteger(table) && table >= 1 && table <= r.table_count));
+    const configuredTable = table !== undefined && Number.isInteger(table) &&
+        tableLayout.data?.ranges.some(([first, last]) => first <= table && table <= last);
+    const isKnownOrderContext = !!r && (!!order || isNewTakeaway || configuredTable);
     const canEdit = !!order && bill?.status === "in_progress" && !active.isLoading && !active.error && !restaurant.error;
     const canAdd = isKnownOrderContext && !active.isLoading && !active.error && !restaurant.error && (!order || canEdit);
     const names = useMemo(() => new Map(menu.data?.map((item) => [item.id, item.name])), [menu.data]);
@@ -453,10 +488,11 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
     );
 
     if (order && bill?.settled) {
-        return <Receipt order={order} items={orderItems} bill={bill} itemName={itemName} backHref={returnHref} backLabel={backLabel} />;
+        if (table !== undefined && !tableLayout.data && tableLayout.isLoading) return <p role="status">Loading receipt…</p>;
+        return <Receipt order={order} items={orderItems} bill={bill} itemName={itemName} label={invoiceLabel(order, tableLayout.data)} backHref={returnHref} backLabel={backLabel} />;
     }
 
-    const error = restaurant.error ?? menu.error ?? active.error;
+    const error = restaurant.error ?? menu.error ?? active.error ?? tableLayout.error;
 
     return (
         <>
@@ -464,7 +500,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                 {backLabel}
             </Button>
             <PageHeader
-                title={isTakeaway ? "Takeaway order" : r && !isKnownOrderContext && !active.isLoading ? "Table not found" : `Table ${table}`}
+                title={isTakeaway ? "Takeaway order" : r && tableLayout.data && !isKnownOrderContext && !active.isLoading ? "Table not found" : tableLabel(table!, tableLayout.data)}
                 description={r && (order ? `${r.name} · Invoice #${order.invoice_number}` : `${r.name} · ${r.location}`)}
                 actions={
                     isNewTakeaway &&
@@ -473,7 +509,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
             />
             {error && (
                 <div className="mb-6">
-                    <ErrorBanner error={error} onRetry={() => void Promise.all([restaurant.reload(), menu.reload(), active.reload()])} />
+                    <ErrorBanner error={error} onRetry={() => void Promise.all([restaurant.reload(), menu.reload(), active.reload(), tableLayout.reload()])} />
                 </div>
             )}
 
@@ -743,7 +779,8 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                                                 <Button
                                                     size="sm"
                                                     color="secondary"
-                                                    isDisabled={isSending || isCheckingOut || draft.length > 0 || (r?.table_count ?? 0) < 2}
+                                                    isDisabled={isSending || isCheckingOut || draft.length > 0 ||
+                                                        !tableLayout.data?.ranges.some(([first, last]) => first !== table || last !== table)}
                                                     onClick={() => setAction("transfer")}
                                                 >
                                                     Transfer table
@@ -821,7 +858,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
             )}
             {order && bill?.status === "checked_out" && !bill.settled && isPaying && (
                 <PaymentModal
-                    orderLabel={invoiceLabel(order)}
+                    orderLabel={invoiceLabel(order, tableLayout.data)}
                     bill={bill}
                     onClose={() => setIsPaying(false)}
                     onPaid={() => showSavedOrder(order.id)}
@@ -833,7 +870,8 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                     action={action}
                     order={order}
                     bill={bill}
-                    tableCount={r?.table_count ?? 0}
+                    layout={tableLayout.data}
+                    reloadLayout={tableLayout.reload}
                     onClose={() => setAction(undefined)}
                     onSaved={(destination) => {
                         if (action === "transfer") void navigate(`${backHref}/${destination}`, { replace: true, state: location.state });

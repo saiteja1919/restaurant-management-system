@@ -279,13 +279,75 @@ def verify_table_grid_access(captain, other_restaurant_id):
     assert response.status_code == 404, response.text
 
 
-@when("an admin reduces the restaurant table count to zero")
+@when("an admin is blocked from reducing the restaurant table count to zero")
 def reduce_table_count(client, restaurant_id):
     response = client.put(
         f"/restaurants/{restaurant_id}",
         json={"name": "Paneer House", "location": "Central", "table_count": 0},
     )
+    assert response.status_code == 409, response.text
+
+
+@when(parsers.parse('an admin renames table {number:d} to "{name}"'))
+def rename_table(client, restaurant_id, number, name):
+    response = client.patch(f"/restaurants/{restaurant_id}/tables/{number}", json={"name": name})
+    assert response.status_code == 204, response.text
+
+
+@then(parsers.parse('the captain sees "{name}" for table {number:d} and its order'))
+def verify_table_name(captain, restaurant_id, order, name, number):
+    url = f"/restaurants/{restaurant_id}"
+    assert captain.get(f"{url}/tables").json()["names"][str(number)] == name
+    response = captain.get(f"{url}/orders")
+    (entry,) = response.json()["orders"]
+    assert (entry["id"], entry["table_name"]) == (order["id"], name)
+    assert captain.patch(f"{url}/tables/{number}", json={"name": "New name"}).status_code == 403
+    assert captain.delete(f"{url}/tables/{number}").status_code == 403
+
+
+@when(parsers.parse("an admin tries to delete table {number:d}"), target_fixture="table_deletion")
+def delete_table(client, restaurant_id, number):
+    return client.delete(f"/restaurants/{restaurant_id}/tables/{number}")
+
+
+@then(parsers.parse("the table deletion returns {code:d}"))
+def verify_table_deletion(table_deletion, code):
+    assert table_deletion.status_code == code, table_deletion.text
+
+
+def update_table_count(client, restaurant_id, count, **changes):
+    response = client.put(
+        f"/restaurants/{restaurant_id}",
+        json={"name": "Paneer House", "location": "Central", "table_count": count, **changes},
+    )
     assert response.status_code == 200, response.text
+    assert response.json()["table_count"] == count
+
+
+@when("an admin reduces the count to one by removing table 1")
+def choose_table_removal(client, restaurant_id):
+    update_table_count(client, restaurant_id, 1, remove_tables=[1])
+
+
+@when("an admin increases the count to two")
+@when("an admin reduces the count to two without choosing tables")
+def resize_to_two(client, restaurant_id):
+    update_table_count(client, restaurant_id, 2)
+
+
+@when("an admin increases the count to four")
+def resize_to_four(client, restaurant_id):
+    update_table_count(client, restaurant_id, 4)
+
+
+@then(parsers.parse("the configured table numbers are {numbers}"))
+def verify_configured_tables(client, restaurant_id, numbers):
+    url = f"/restaurants/{restaurant_id}"
+    response = client.get(f"{url}/tables")
+    assert response.status_code == 200, response.text
+    actual = [number for first, last in response.json()["ranges"] for number in range(first, last + 1)]
+    assert actual == [int(number) for number in numbers.split(",")]
+    assert client.get(url).json()["table_count"] == len(actual)
 
 
 @then(parsers.parse("the table grid lists the {status} order at table 1"))

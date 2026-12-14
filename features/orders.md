@@ -31,9 +31,9 @@ Choose **Orders** in the left navigation to see orders from **All locations** yo
 
 ## Dine-in tables
 
-- Each location uses table numbers from `1` through its configured `table_count` for new orders and transfers.
+- Each location uses its configured tables for new orders and transfers. Custom names appear in the table grid, billing, receipts, transfer options, and order history. See [restaurant table management](restaurants.md).
 - Each table can have one active order. An order is active while in progress or while its finalized bill has a balance and a payment has yet to be recorded. Abandonment, payment, and zero-balance checkout release the table.
-- If the table count is reduced, the grid still shows any occupied table until its order closes.
+- Occupied tables are protected from removal. The grid also shows occupied tables that were removed under the previous count rules until their orders close.
 - Captains can transfer an in-progress order to an available table at the same location. The order keeps its ID, items, customer details, and promo code. The source table becomes available when the transfer is saved.
 - The order editor keeps menu selections in a draft until staff choose **Start order** or **Add items**. Either action sends the full draft in one request. If an addition fails, the order is unchanged and the editor keeps the full draft.
 
@@ -61,7 +61,7 @@ The startup migration replaces the old `pickup_number` column with `invoice_numb
 | `GET /restaurants/{restaurant_id}/orders` | List saved orders at the location in descending invoice order, including history. Filter by `order_type` (`dine_in` or `takeaway`), `order_status` (`in_progress`, `awaiting_payment`, `settled`, `abandoned`, or `checked_out`), or both. Returns `orders` and `has_more`. Use `page` (default 1) and `limit` (default 50, maximum 100) to browse older orders. |
 | `GET /orders` | List saved orders across the signed-in user's accessible locations, newest first. Uses the same filters and paging as the location endpoint, with one page across all matching locations. |
 | `GET /restaurants/{restaurant_id}/orders/{invoice_number}` | View the saved order of either type at the selected restaurant location by invoice number. Returns `404` if that location has no order with the number. |
-| `POST /restaurants/{restaurant_id}/tables/{table_number}/orders` | Save a dine-in order with the same request body as takeaway. Returns `201` with the order ID, invoice number, and table number. An occupied table returns `409` and an out-of-range table number returns `422`. |
+| `POST /restaurants/{restaurant_id}/tables/{table_number}/orders` | Save a dine-in order with the same request body as takeaway. Returns `201` with the order ID, invoice number, and table number. An occupied table returns `409` and an unconfigured table number returns `422`. |
 | `GET /restaurants/{restaurant_id}/tables/{table_number}/orders/current` | Retrieve the active order for the table. Returns `404` when there is no active order. |
 | `GET /restaurants/{restaurant_id}/tables/orders/current` | List occupied tables at the location with the order ID, status, item count, and subtotal for each table. |
 | `GET /orders/{order_id}` | Retrieve the saved order by its primary key, including its invoice number, status, and current items. The frontend can use the `id` returned by order creation, invoice lookup, or table lookup. |

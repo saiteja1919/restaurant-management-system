@@ -79,7 +79,16 @@ from orders import (
     migrate_order_invoice_numbers,
     migrate_promo_codes,
 )
-from restaurants import Restaurant, RestaurantInput, RestaurantMenuRepository
+from restaurants import (
+    Restaurant,
+    RestaurantInput,
+    RestaurantMenuRepository,
+    RestaurantUpdate,
+    TableChangeConflict,
+    TableLayout,
+    TableNameInput,
+    TableNotFound,
+)
 from users import (
     Role,
     UnknownRestaurants,
@@ -234,14 +243,34 @@ def get_restaurant(restaurant_id: int, repository: Repository) -> Restaurant:
 
 @admin.put("/restaurants/{restaurant_id}")
 def update_restaurant(
-    restaurant_id: int, restaurant: RestaurantInput, repository: Repository
+    restaurant_id: int, restaurant: RestaurantUpdate, repository: Repository
 ) -> Restaurant:
     updated = repository.update_restaurant(
-        restaurant_id, restaurant.name, restaurant.location, restaurant.table_count
+        restaurant_id, restaurant.name, restaurant.location, restaurant.table_count, restaurant.remove_tables
     )
     if updated is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Restaurant not found")
     return updated
+
+
+@app.exception_handler(TableNotFound)
+async def table_not_found(_: Request, error: TableNotFound) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(error)})
+
+
+@app.get("/restaurants/{restaurant_id}/tables", dependencies=[RestaurantAccess])
+def get_table_layout(restaurant_id: int, repository: Repository) -> TableLayout:
+    return repository.get_table_layout(restaurant_id)
+
+
+@admin.patch("/restaurants/{restaurant_id}/tables/{table_number}", status_code=status.HTTP_204_NO_CONTENT)
+def rename_table(restaurant_id: int, table_number: int, changes: TableNameInput, repository: Repository) -> None:
+    repository.rename_table(restaurant_id, table_number, changes.name)
+
+
+@admin.delete("/restaurants/{restaurant_id}/tables/{table_number}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_table(restaurant_id: int, table_number: int, repository: Repository) -> None:
+    repository.delete_table(restaurant_id, table_number)
 
 
 def get_menu_repository(request: Request) -> MenuRepository:
@@ -471,7 +500,8 @@ async def invalid_order_input(
 
 
 @app.exception_handler(OrderConflict)
-async def order_conflict(_: Request, error: OrderConflict) -> JSONResponse:
+@app.exception_handler(TableChangeConflict)
+async def order_conflict(_: Request, error: OrderConflict | TableChangeConflict) -> JSONResponse:
     return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={"detail": str(error)})
 
 

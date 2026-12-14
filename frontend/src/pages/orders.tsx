@@ -77,7 +77,7 @@ const OrdersList = ({ restaurantId, locationLabels, orderType, orderStatus, page
                                         </p>
                                     )}
                                     <p className="text-sm text-tertiary">
-                                        {order.type === "dine_in" ? `Dine-in · Table ${order.table_number}` : "Takeaway"}
+                                        {order.type === "dine_in" ? `Dine-in · ${order.table_name ?? `Table ${order.table_number}`}` : "Takeaway"}
                                     </p>
                                     {order.customer_name && <p className="break-words text-sm text-secondary">{order.customer_name}</p>}
                                     <CheckoutDetails checkout={order} />

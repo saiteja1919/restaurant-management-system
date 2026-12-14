@@ -94,10 +94,48 @@ Feature: Take and settle orders by table
     Then the table grid lists the in-progress order at table 1
     And the captain cannot list the other restaurant's occupied tables
     When the captain checks out the table order with a balance due
-    And an admin reduces the restaurant table count to zero
+    And an admin is blocked from reducing the restaurant table count to zero
     Then the table grid lists the checked-out order at table 1
     When the captain records full payment for the table order
     Then the table grid is empty
+
+  Scenario: Rename an occupied table and show its name in order history
+    Given the captain has opened an order at table 1
+    When an admin renames table 1 to "Patio sofa"
+    Then the captain sees "Patio sofa" for table 1 and its order
+    And table 1 and the order ID both show the saved order
+
+  Scenario: Delete a specific free table and keep the other table's number
+    Given the captain has opened an order at table 1
+    When an admin tries to delete table 1
+    Then the table deletion returns 409
+    When an admin tries to delete table 2
+    Then the table deletion returns 204
+    And the configured table numbers are 1
+    When the captain tries to open an order at table 2
+    Then the new order request returns 422
+
+  Scenario: Choose an earlier table when reducing the count
+    When an admin reduces the count to one by removing table 1
+    Then the configured table numbers are 2
+    When the captain tries to open an order at table 2
+    Then the new order request returns 201
+    When an admin increases the count to two
+    Then the configured table numbers are 2,3
+
+  Scenario: Reduce the count using the highest free table numbers by default
+    When an admin increases the count to four
+    And an admin reduces the count to two without choosing tables
+    Then the configured table numbers are 1,2
+
+  Scenario: Keep the table name in order history after deleting a table
+    Given the captain has opened an order at table 1
+    When an admin renames table 1 to "Window sofa"
+    And the captain abandons the table order
+    And an admin tries to delete table 1
+    Then the table deletion returns 204
+    And the configured table numbers are 2
+    And the captain sees "Window sofa" for table 1 and its order
 
   Scenario: Read discounted billing amounts before and after checkout and payment
     Given the captain has opened an order at table 1
