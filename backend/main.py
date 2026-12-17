@@ -58,7 +58,7 @@ from menus import (
     migrate_archived_menus,
     migrate_menu_items,
 )
-from money import format_rupees
+from money import RupeeAmount, format_rupees, rupees_to_paise
 from orders import (
     AccountingPage,
     BillAmounts,
@@ -805,12 +805,27 @@ def list_expense_reports(
     repository: Expenses,
     user: CurrentUser,
     scope: ReportScope,
-    status: ExpenseStatus | None = None,
+    expense_status: Annotated[ExpenseStatus | None, Query(alias="status")] = None,
+    search: Annotated[str | None, Query(max_length=200)] = None,
+    amount_from: RupeeAmount | None = None,
+    amount_to: RupeeAmount | None = None,
+    submitted_by_user_id: Annotated[int | None, Query(gt=0, le=SQLITE_INTEGER_MAX)] = None,
     page: Annotated[int, Query(ge=1, le=SQLITE_INTEGER_MAX // 100)] = 1,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> ExpenseReportPage:
+    max_amount = format_rupees(SQLITE_INTEGER_MAX)
+    for amount in (amount_from, amount_to):
+        if amount is not None and (
+            len(amount) > len(max_amount) or (len(amount) == len(max_amount) and amount > max_amount)
+        ):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Expense amount filter is outside the supported range")
+    min_paise = rupees_to_paise(amount_from) if amount_from is not None else None
+    max_paise = rupees_to_paise(amount_to) if amount_to is not None else None
+    if min_paise is not None and max_paise is not None and min_paise > max_paise:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Minimum expense amount must be at or below the maximum")
     return repository.list_reports(
-        user, scope.restaurant_id, page, limit, status=status, date_from=scope.start, date_before=scope.before,
+        user, scope.restaurant_id, page, limit, status=expense_status, date_from=scope.start, date_before=scope.before,
+        search=search, min_paise=min_paise, max_paise=max_paise, submitted_by_user_id=submitted_by_user_id,
     )
 
 

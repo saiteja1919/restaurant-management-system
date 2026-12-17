@@ -12,7 +12,7 @@ import { UpiReference } from "@/components/billing/upi-reference";
 import { ErrorBanner, InlineError } from "@/components/feedback/error-banner";
 import { FormModal } from "@/components/feedback/form-modal";
 import { api, type AccountingEntry, type PaymentMethod } from "@/lib/api";
-import { formatRupees } from "@/lib/format";
+import { formatRupees, localDateRange } from "@/lib/format";
 import { orderEditorPath } from "@/lib/order-links";
 import { useAsync } from "@/lib/use-async";
 
@@ -26,27 +26,6 @@ const recordTypes = [
     { value: "invoices", label: "Invoices" },
     { value: "expenses", label: "Expenses" },
 ] as const;
-
-const dateBoundary = (value: string, followingDay = false) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
-    const date = new Date(`${value}T00:00:00`);
-    if (date.getDate() !== Number(value.slice(8))) return undefined;
-    if (followingDay) {
-        date.setDate(date.getDate() + 1);
-        date.setHours(0, 0, 0, 0);
-    }
-    const iso = date.toISOString();
-    return iso.length === 24 && !iso.startsWith("0000") ? iso : undefined;
-};
-
-const dateRange = (from: string, to: string) => {
-    const start = dateBoundary(from);
-    const before = dateBoundary(to, true);
-    let error: string | undefined;
-    if ((from && !start) || (to && !before)) error = "Enter valid dates.";
-    else if (from && to && from > to) error = "The end date must be on or after the start date.";
-    return { start, before, error };
-};
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 const formatDateFilter = (value: string) => {
@@ -104,8 +83,8 @@ export const AccountingReport = ({ restaurantId, locationLabels }: { restaurantI
     const method = selectedMethod?.value;
     const from = params.get("from") ?? "";
     const to = params.get("to") ?? "";
-    const { start, before, error: dateError } = dateRange(from, to);
-    const draftError = draft && dateRange(draft.from, draft.to).error;
+    const { start, before, error: dateError } = localDateRange(from, to);
+    const draftError = draft && localDateRange(draft.from, draft.to).error;
     const locationLabel = restaurantId === undefined ? undefined : locationLabels.get(restaurantId);
     const requestedPage = Number(params.get("page"));
     const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
@@ -204,6 +183,8 @@ export const AccountingReport = ({ restaurantId, locationLabels }: { restaurantI
                             key={[restaurantId, start, before].join("/")}
                             locationLabels={locationLabels}
                             scope={scope}
+                            fixedStatus="reimbursed"
+                            title="Reimbursed expenses"
                             onChange={cashFlow.reload}
                             isExpanded={expensesExpanded}
                             onToggle={() => setExpensesExpanded((expanded) => !expanded)}

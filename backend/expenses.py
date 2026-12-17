@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, ValidationInfo, field_validator
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, Engine, ForeignKey, Select, Text, func, inspect, select, update
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, Engine, ForeignKey, Select, Text, func, inspect, or_, select, update
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from database import SQLITE_INTEGER_MAX, Base, lock_sqlite_writer
@@ -216,12 +216,25 @@ class ExpenseRepository:
         status: ExpenseStatus | None = None,
         date_from: datetime | None = None,
         date_before: datetime | None = None,
+        search: str | None = None,
+        min_paise: int | None = None,
+        max_paise: int | None = None,
+        submitted_by_user_id: int | None = None,
     ) -> ExpenseReportPage:
         query = self._filter_reports(self._visible_reports(user), restaurant_id, date_from, date_before)
         if status == "rejected":
             query = query.where(_ExpenseReportRow.rejected_at.is_not(None))
         elif status is not None:
             query = query.where(_ExpenseReportRow.stored_status == status, _ExpenseReportRow.rejected_at.is_(None))
+        if search:
+            pattern = f"%{search.strip()}%"
+            query = query.where(or_(_ExpenseReportRow.label.ilike(pattern), _ExpenseReportRow.description.ilike(pattern)))
+        if min_paise is not None:
+            query = query.where(_ExpenseReportRow.amount_paise >= min_paise)
+        if max_paise is not None:
+            query = query.where(_ExpenseReportRow.amount_paise <= max_paise)
+        if submitted_by_user_id is not None:
+            query = query.where(_ExpenseReportRow.submitted_by_user_id == submitted_by_user_id)
         query = query.order_by(_ExpenseReportRow.id.desc()).offset((page - 1) * limit).limit(limit + 1)
         with Session(self._engine) as session:
             rows = session.scalars(query).all()

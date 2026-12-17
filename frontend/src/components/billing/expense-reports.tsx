@@ -1,14 +1,14 @@
 import { useId, useState } from "react";
-import { ChevronRight, Plus, Receipt } from "@untitledui/icons";
+import { ChevronRight, FilterLines, Plus, Receipt, XClose } from "@untitledui/icons";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { NativeSelect } from "@/components/base/select/select-native";
 import { TextArea } from "@/components/base/textarea/textarea";
-import { ErrorBanner } from "@/components/feedback/error-banner";
+import { ErrorBanner, InlineError } from "@/components/feedback/error-banner";
 import { FormModal } from "@/components/feedback/form-modal";
 import { ApiError, api, type AccountingScope, type ExpenseReport, type ExpenseStatus } from "@/lib/api";
-import { formatRupees } from "@/lib/format";
+import { formatRupees, localDateRange } from "@/lib/format";
 import { useAsync } from "@/lib/use-async";
 
 const statuses = {
@@ -20,6 +20,10 @@ const statuses = {
 
 const reportTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 type LocationLabels = ReadonlyMap<number, string>;
+
+type ExpenseFilters = { restaurant: string; status: ExpenseStatus | ""; search: string; amountFrom: string; amountTo: string; submittedBy: string; from: string; to: string };
+
+const validAmountFilter = (value: string) => !value || /^\d+(?:\.\d{1,2})?$/.test(value);
 
 const LogExpenseModal = ({ locationLabels, onClose, onSaved }: { locationLabels: LocationLabels; onClose: () => void; onSaved: () => void }) => {
     const [location, setLocation] = useState(locationLabels.size === 1 ? String(locationLabels.keys().next().value) : "");
@@ -139,6 +143,8 @@ export const ExpenseReports = ({
     locationLabels,
     scope = {},
     isAdmin = false,
+    fixedStatus,
+    title = "Expense reports",
     isExpanded = true,
     onChange,
     onToggle,
@@ -146,15 +152,28 @@ export const ExpenseReports = ({
     locationLabels: LocationLabels;
     scope?: AccountingScope;
     isAdmin?: boolean;
+    fixedStatus?: ExpenseStatus;
+    title?: string;
     isExpanded?: boolean;
     onChange?: () => void;
     onToggle?: () => void;
 }) => {
-    const { restaurantId, from, before } = scope;
+    const { restaurantId, from: scopeFrom, before: scopeBefore } = scope;
     const [page, setPage] = useState(1);
-    const [status, setStatus] = useState<ExpenseStatus | "">("");
-    const loadExpenses = () => api.listExpenseReports({ restaurantId, from, before }, page, status || undefined);
-    const { data, error, isLoading, reload } = useAsync(loadExpenses, [restaurantId, from, before, page, status]);
+    const [filters, setFilters] = useState<ExpenseFilters>({ restaurant: "", status: "", search: "", amountFrom: "", amountTo: "", submittedBy: "", from: "", to: "" });
+    const [draft, setDraft] = useState<ExpenseFilters>();
+    const [filterError, setFilterError] = useState<string>();
+    const { data: users } = useAsync(() => isAdmin ? api.listUsers() : Promise.resolve([]), [isAdmin]);
+    const range = localDateRange(filters.from, filters.to);
+    const fixedRange = Boolean(scopeFrom || scopeBefore);
+    const effectiveRange = fixedRange ? { start: scopeFrom, before: scopeBefore, error: undefined } : range;
+    const effectiveRestaurant = restaurantId ?? (filters.restaurant ? Number(filters.restaurant) : undefined);
+    const status = fixedStatus ?? filters.status;
+    const loadExpenses = () => api.listExpenseReports(
+        { restaurantId: effectiveRestaurant, from: effectiveRange.start, before: effectiveRange.before }, page,
+        { status: status || undefined, search: filters.search.trim() || undefined, amountFrom: filters.amountFrom || undefined, amountTo: filters.amountTo || undefined, submittedByUserId: filters.submittedBy ? Number(filters.submittedBy) : undefined },
+    );
+    const { data, error, isLoading, reload } = useAsync(loadExpenses, [effectiveRestaurant, effectiveRange.start, effectiveRange.before, page, status, filters.search, filters.amountFrom, filters.amountTo, filters.submittedBy]);
     const reports = data?.reports;
     const [isLogging, setIsLogging] = useState(false);
     const [selected, setSelected] = useState<ExpenseDecision>();
@@ -182,30 +201,42 @@ export const ExpenseReports = ({
                                 onClick={onToggle}
                             >
                                 <ChevronRight className="size-5 text-fg-quaternary group-aria-expanded:rotate-90" aria-hidden="true" />
-                                Expense reports
+                                {title}
                             </button>
                         </h2>
-                        <select
-                            aria-label="Expense report status"
-                            className="rounded-lg border border-secondary bg-primary px-2 py-1.5 text-sm text-secondary outline-brand focus-visible:outline-2"
-                            value={status}
-                            onChange={(event) => {
-                                setStatus(event.currentTarget.value as ExpenseStatus | "");
-                                setPage(1);
-                                if (!isExpanded) onToggle?.();
-                            }}
-                        >
-                            <option value="">All statuses</option>
-                            {Object.entries(statuses).map(([value, { label }]) => (
-                                <option key={value} value={value}>{label}</option>
-                            ))}
-                        </select>
                     </div>
                 )}
-                <Button size="sm" iconLeading={Plus} isDisabled={!locationLabels.size} aria-haspopup="dialog" onClick={() => setIsLogging(true)}>
-                    Log expense
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                    {!fixedStatus && <Button size="sm" color="secondary" iconLeading={FilterLines} aria-haspopup="dialog" onClick={() => setDraft({ ...filters, restaurant: filters.restaurant || restaurantId?.toString() || "", from: filters.from || scopeFrom?.slice(0, 10) || "", to: filters.to || (scopeBefore ? new Date(new Date(scopeBefore).getTime() - 86400000).toISOString().slice(0, 10) : "") })}>Filters</Button>}
+                    <Button size="sm" iconLeading={Plus} isDisabled={!locationLabels.size} aria-haspopup="dialog" onClick={() => setIsLogging(true)}>Log expense</Button>
+                </div>
             </div>
+            {(filters.restaurant || status || filters.search || filters.amountFrom || filters.amountTo || filters.submittedBy || filters.from || filters.to) && !fixedStatus && (
+                <div className="flex flex-wrap items-center gap-2 text-sm text-secondary" aria-label="Applied expense filters">
+                    {effectiveRestaurant && <span className="rounded-full border border-secondary px-3 py-1">{locationLabels.get(effectiveRestaurant) ?? "Location"}</span>}
+                    {status && <span className="rounded-full border border-secondary px-3 py-1">{statuses[status].label}</span>}
+                    {filters.search && <span className="rounded-full border border-secondary px-3 py-1">Text: {filters.search}</span>}
+                    {filters.submittedBy && <span className="rounded-full border border-secondary px-3 py-1">Submitted by: {users?.find((user) => String(user.id) === filters.submittedBy)?.name ?? "Staff"}</span>}
+                    {(filters.amountFrom || filters.amountTo) && <span className="rounded-full border border-secondary px-3 py-1">Amount: {filters.amountFrom || "0"}–{filters.amountTo || "any"}</span>}
+                    {(filters.from || filters.to) && <span className="rounded-full border border-secondary px-3 py-1">Date: {filters.from || "Any"} – {filters.to || "Any"}</span>}
+                    <button type="button" className="inline-flex size-8 items-center justify-center rounded-full outline-brand hover:bg-primary_hover focus-visible:outline-2" aria-label="Clear expense filters" onClick={() => { setFilters({ restaurant: "", status: "", search: "", amountFrom: "", amountTo: "", submittedBy: "", from: "", to: "" }); setPage(1); }}><XClose className="size-4" aria-hidden="true" /></button>
+                </div>
+            )}
+            {effectiveRange.error && <InlineError message={effectiveRange.error} />}
+            {draft && (
+                <FormModal isOpen onOpenChange={(open) => !open && setDraft(undefined)} icon={FilterLines} title="Filter expense reports" submitLabel="Apply filters" isSubmitDisabled={Boolean(localDateRange(draft.from, draft.to).error) || !validAmountFilter(draft.amountFrom) || !validAmountFilter(draft.amountTo) || Boolean(draft.amountFrom && draft.amountTo && Number(draft.amountFrom) > Number(draft.amountTo))} error={filterError} onSubmit={() => {
+                    const rangeError = localDateRange(draft.from, draft.to).error;
+                    if (rangeError) { setFilterError(rangeError); return; }
+                    setFilterError(undefined); setFilters(draft); setDraft(undefined); setPage(1); if (!isExpanded) onToggle?.();
+                }}>
+                    <NativeSelect label="Restaurant location" value={draft.restaurant} disabled={restaurantId !== undefined} options={[{ value: "", label: "All locations" }, ...Array.from(locationLabels, ([id, label]) => ({ value: String(id), label }))]} onChange={(event) => setDraft({ ...draft, restaurant: event.currentTarget.value })} />
+                    <NativeSelect label="Status" value={draft.status} disabled={Boolean(fixedStatus)} options={[{ value: "", label: "All statuses" }, ...Object.entries(statuses).map(([value, { label }]) => ({ value, label }))]} onChange={(event) => setDraft({ ...draft, status: event.currentTarget.value as ExpenseStatus | "" })} />
+                    {isAdmin && <NativeSelect label="Submitted by" value={draft.submittedBy} options={[{ value: "", label: "All staff" }, ...(users ?? []).map((user) => ({ value: String(user.id), label: user.name }))]} onChange={(event) => setDraft({ ...draft, submittedBy: event.currentTarget.value })} />}
+                    <Input label="Search label or description" value={draft.search} onChange={(value) => setDraft({ ...draft, search: value })} maxLength={200} />
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2"><Input label="Amount from (₹)" value={draft.amountFrom} onChange={(value) => setDraft({ ...draft, amountFrom: value })} inputMode="decimal" /><Input label="Amount to (₹)" value={draft.amountTo} onChange={(value) => setDraft({ ...draft, amountTo: value })} inputMode="decimal" /></div>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2"><Input label="Report date from" type="date" value={draft.from} isDisabled={fixedRange} onChange={(value) => setDraft({ ...draft, from: value })} /><Input label="Report date to" type="date" value={draft.to} isDisabled={fixedRange} onChange={(value) => setDraft({ ...draft, to: value })} /></div>
+                </FormModal>
+            )}
             <div id={listId} hidden={!isExpanded}>
                 {error ? (
                     <ErrorBanner error={error} onRetry={reload} />

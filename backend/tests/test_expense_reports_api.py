@@ -423,6 +423,35 @@ def test_status_filters_expense_reports_before_pagination(client, restaurants):
     assert summary(client)["outflow"]["expenses"] == "450.00"
 
 
+def test_amount_and_text_filters_apply_before_pagination(client, restaurants):
+    location = restaurants["Riverside"]
+    older = submit(client, location, "100.00", "Cleaning supplies")
+    response = client.post("/expense-reports", json={
+        "restaurant_id": location, "label": "Equipment", "description": "CLEANING tools", "amount": "150.00",
+    })
+    assert response.status_code == 201, response.text
+    newer = response.json()
+    submit(client, location, "200.00", "Cleaning service")
+    filters = dict(search="cleaning", amount_from="100", amount_to="150", limit=1)
+    filters["submitted_by_user_id"] = older["submitted_by_user_id"]
+
+    for number, report, has_more in ((1, newer, True), (2, older, False)):
+        page = get_expense_page(client, page=number, **filters)
+        assert [item["id"] for item in page["reports"]] == [report["id"]]
+        assert page["has_more"] is has_more
+    filters["submitted_by_user_id"] += 1
+    assert get_expense_page(client, **filters)["reports"] == []
+
+
+@pytest.mark.parametrize("filters", [
+    {"amount_from": "150", "amount_to": "100"},
+    {"amount_to": "92233720368547758.08"},
+    {"amount_from": "9" * 100},
+])
+def test_invalid_amount_range_returns_validation_error(client, filters):
+    assert client.get("/expense-reports", params=filters).status_code == 422
+
+
 def test_reimbursement_counts_once_and_can_make_net_negative(client, restaurants):
     assert summary(client) == {
         "inflow": {"cash": "0.00", "card": "0.00", "upi": "0.00", "total": "0.00"},

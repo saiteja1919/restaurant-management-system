@@ -3,6 +3,7 @@ import { Button } from "@/components/base/buttons/button";
 import { ErrorBanner } from "@/components/feedback/error-banner";
 import { AppShell } from "@/components/layout/app-shell";
 import { Dashboard } from "@/pages/dashboard";
+import { ExpenseReportsPage } from "@/pages/expense-reports";
 import { Login } from "@/pages/login";
 import { MenuDetail } from "@/pages/menu-detail";
 import { Menus } from "@/pages/menus";
@@ -57,6 +58,7 @@ export const App = () => {
                         <Route path="/menus" element={<Menus />} />
                         <Route path="/menus/:menuId" element={<MenuDetail />} />
                         <Route path="/staff" element={<Staff />} />
+                        <Route path="/expense-reports" element={<ExpenseReportsPage />} />
                     </>
                 ) : (
                     <>

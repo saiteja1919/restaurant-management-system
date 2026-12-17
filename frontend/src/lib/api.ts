@@ -204,6 +204,7 @@ export type ExpenseStatus = "in_review" | "approved" | "reimbursed" | "rejected"
 export type ExpenseReportInput = { restaurant_id: number; label: string; amount: string; description?: string | null };
 export type ExpenseReport = ExpenseReportInput & {
     id: number;
+    submitted_by_user_id: number;
     status: ExpenseStatus;
     submitted_by: string | null;
     submitted_at: string;
@@ -465,10 +466,14 @@ export const api = {
         if (method) params.set("method", method);
         return request<AccountingSummary>(`/accounting/summary?${params}`);
     },
-    listExpenseReports: (scope: AccountingScope, page: number, status?: ExpenseStatus) => {
+    listExpenseReports: (scope: AccountingScope, page: number, filters: { status?: ExpenseStatus; search?: string; amountFrom?: string; amountTo?: string; submittedByUserId?: number } = {}) => {
         const params = accountingScopeParams(scope);
         params.set("page", String(page));
-        if (status) params.set("status", status);
+        if (filters.status) params.set("status", filters.status);
+        if (filters.search) params.set("search", filters.search);
+        if (filters.amountFrom) params.set("amount_from", filters.amountFrom);
+        if (filters.amountTo) params.set("amount_to", filters.amountTo);
+        if (filters.submittedByUserId) params.set("submitted_by_user_id", String(filters.submittedByUserId));
         return request<ExpenseReportPage>(`/expense-reports?${params}`);
     },
     submitExpenseReport: (expense: ExpenseReportInput) =>
