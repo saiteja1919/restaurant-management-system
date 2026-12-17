@@ -99,6 +99,7 @@ from restaurants import (
     TableLayout,
     TableNameInput,
     TableNotFound,
+    migrate_archived_restaurants,
 )
 from users import (
     Role,
@@ -120,6 +121,7 @@ async def lifespan(
     try:
         migrate_order_invoice_numbers(engine)
         Base.metadata.create_all(engine)
+        migrate_archived_restaurants(engine)
         migrate_checkout_attribution(engine)
         migrate_abandonment_attribution(engine)
         migrate_archived_menus(engine)
@@ -248,13 +250,13 @@ def create_restaurant(restaurant: RestaurantInput, repository: Repository) -> Re
 
 
 @app.get("/restaurants")
-def list_restaurants(repository: Repository, user: CurrentUser) -> list[Restaurant]:
-    return [r for r in repository.list_restaurants() if user.can_access_restaurant(r.id)]
+def list_restaurants(repository: Repository, user: CurrentUser, include_archived: bool = False) -> list[Restaurant]:
+    return [r for r in repository.list_restaurants(include_archived=include_archived) if user.can_access_restaurant(r.id)]
 
 
 @app.get("/restaurants/{restaurant_id}", dependencies=[RestaurantAccess])
-def get_restaurant(restaurant_id: int, repository: Repository) -> Restaurant:
-    restaurant = repository.get_restaurant(restaurant_id)
+def get_restaurant(restaurant_id: int, repository: Repository, include_archived: bool = False) -> Restaurant:
+    restaurant = repository.get_restaurant(restaurant_id, include_archived=include_archived)
     if restaurant is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Restaurant not found")
     return restaurant
@@ -272,14 +274,20 @@ def update_restaurant(
     return updated
 
 
+@admin.delete("/restaurants/{restaurant_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_restaurant(restaurant_id: int, repository: Repository) -> None:
+    if not repository.archive_restaurant(restaurant_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Restaurant not found")
+
+
 @app.exception_handler(TableNotFound)
 async def table_not_found(_: Request, error: TableNotFound) -> JSONResponse:
     return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(error)})
 
 
 @app.get("/restaurants/{restaurant_id}/tables", dependencies=[RestaurantAccess])
-def get_table_layout(restaurant_id: int, repository: Repository) -> TableLayout:
-    return repository.get_table_layout(restaurant_id)
+def get_table_layout(restaurant_id: int, repository: Repository, include_archived: bool = False) -> TableLayout:
+    return repository.get_table_layout(restaurant_id, include_archived=include_archived)
 
 
 @admin.patch("/restaurants/{restaurant_id}/tables/{table_number}", status_code=status.HTTP_204_NO_CONTENT)
@@ -554,7 +562,7 @@ def list_restaurant_orders(
     page: Annotated[int, Query(ge=1, le=SQLITE_INTEGER_MAX // 100)] = 1,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> OrderPage:
-    if restaurants.get_restaurant(restaurant_id) is None:
+    if restaurants.get_restaurant(restaurant_id, include_archived=True) is None:
         raise OrderResourceNotFound("Restaurant not found")
     return repository.list_orders(
         [restaurant_id], order_type, order_status, page, limit, include_biller=user.role == Role.ADMIN

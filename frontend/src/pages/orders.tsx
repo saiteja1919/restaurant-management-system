@@ -110,7 +110,7 @@ const OrdersList = ({ restaurantId, locationLabels, orderType, orderStatus, page
 export const Orders = () => {
     const [params, setParams] = useSearchParams();
     const isAdmin = useAuth().user?.role === "admin";
-    const restaurants = useAsync(api.listRestaurants);
+    const restaurants = useAsync(() => api.listRestaurants(true));
     const locations = restaurants.data ?? [];
     const locationLabels = new Map(locations.map((r) => [r.id, `${r.name} · ${r.location}`]));
     const restaurant = locations.find((r) => String(r.id) === params.get("restaurant"));

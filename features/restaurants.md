@@ -7,8 +7,9 @@ Restaurant setup is implemented with SQLite persistence.
 - `POST /restaurants` creates a restaurant from `name`, `location`, and `table_count`. It returns `201` with the generated restaurant ID.
 - Registration requires nonblank strings for `name` and `location`. Missing, blank, or non-string values return `422`.
 - Leading and trailing whitespace is removed from `name` and `location` before saving.
-- `GET /restaurants` lists saved restaurants. `GET /restaurants/{restaurant_id}` returns one restaurant or `404` for an unknown ID.
+- `GET /restaurants` lists active restaurants. `GET /restaurants/{restaurant_id}` returns one active restaurant or `404`. Both routes accept `include_archived=true` for order history.
 - Admins can replace a restaurant's name, location, and table count with `PUT /restaurants/{restaurant_id}`. To reduce the count, send the table numbers to remove in `remove_tables`. The API defaults to removing the highest-numbered free tables when this field is omitted. Occupied tables cannot be removed and conflicting selections return `409`. Unknown restaurants return `404`.
+- Admins can delete a restaurant with `DELETE /restaurants/{restaurant_id}`. This archives the location, removes its menu assignments, and keeps past orders and invoices. An in-progress order or unpaid bill blocks deletion with `409`.
 - `table_count` is a whole number from zero through SQLite's maximum signed integer. The API returns `422` for invalid counts. The database also enforces a nonnegative count.
 
 ## Requirements

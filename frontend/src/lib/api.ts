@@ -330,12 +330,14 @@ export const api = {
     createUser: (input: UserInput) => request<User>("/users", { method: "POST", body: JSON.stringify(input) }),
     updateUser: (id: number, changes: UserUpdate) => request<User>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
 
-    listRestaurants: () => request<Restaurant[]>("/restaurants"),
-    getRestaurant: (id: number) => request<Restaurant>(`/restaurants/${id}`),
+    listRestaurants: (includeArchived = false) => request<Restaurant[]>(`/restaurants${includeArchived ? "?include_archived=true" : ""}`),
+    getRestaurant: (id: number, includeArchived = false) => request<Restaurant>(`/restaurants/${id}${includeArchived ? "?include_archived=true" : ""}`),
     createRestaurant: (input: RestaurantInput) => request<Restaurant>("/restaurants", { method: "POST", body: JSON.stringify(input) }),
     updateRestaurant: (id: number, input: RestaurantInput & { remove_tables?: number[] }) =>
         request<Restaurant>(`/restaurants/${id}`, { method: "PUT", body: JSON.stringify(input) }),
-    getTableLayout: (restaurantId: number) => request<TableLayout>(`/restaurants/${restaurantId}/tables`),
+    deleteRestaurant: (id: number) => request<void>(`/restaurants/${id}`, { method: "DELETE" }),
+    getTableLayout: (restaurantId: number, includeArchived = false) =>
+        request<TableLayout>(`/restaurants/${restaurantId}/tables${includeArchived ? "?include_archived=true" : ""}`),
     renameTable: (restaurantId: number, tableNumber: number, name: string | null) =>
         request<void>(`/restaurants/${restaurantId}/tables/${tableNumber}`, { method: "PATCH", body: JSON.stringify({ name }) }),
     deleteTable: (restaurantId: number, tableNumber: number) =>

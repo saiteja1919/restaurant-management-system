@@ -2,9 +2,49 @@ import json
 
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from conftest import PASSWORD
+
 scenarios("restaurant_setup.feature")
 
 RESTAURANT_DETAILS = {"name": "Riverside", "location": "Central", "table_count": 12}
+
+
+def test_delete_restaurant_keeps_settled_orders_and_blocks_new_ones(client, sign_in):
+    restaurant = client.post("/restaurants", json=RESTAURANT_DETAILS).json()
+    restaurant_id = restaurant["id"]
+    location_url = f"/restaurants/{restaurant_id}"
+    staff = client.post("/users", json={
+        "name": "Ravi", "username": "ravi", "password": PASSWORD, "role": "captain", "restaurant_ids": [restaurant_id],
+    }).json()
+    captain = sign_in("ravi")
+    menu_id = client.post("/menus", json={"name": "Lunch"}).json()["id"]
+    assert client.post(f"{location_url}/menus/{menu_id}").status_code == 204
+    item = client.post(f"/menus/{menu_id}/items", json={"name": "Soup", "category": "Lunch", "prices": {"Bowl": "50.00"}}).json()
+    assert client.patch(f"{location_url}/tables/2", json={"name": "Window"}).status_code == 204
+    order_payload = {"items": [{"menu_item_id": item["id"], "portion": "Bowl", "quantity": 1}]}
+    order = captain.post(f"{location_url}/tables/2/orders", json=order_payload).json()
+    order_url = f"/orders/{order['id']}"
+
+    assert captain.delete(location_url).status_code == 403
+    assert client.delete(location_url).status_code == 409
+    assert captain.post(f"{order_url}/checkout", json={"order_total": "50.00"}).status_code == 200
+    assert client.delete(location_url).status_code == 409
+    assert captain.post(f"{order_url}/payment", json={"method": "cash", "amount": "50.00"}).status_code == 200
+    assert client.delete(location_url).status_code == 204
+    assert client.delete(location_url).status_code == 204
+
+    assert client.get("/restaurants").json() == []
+    assert captain.get("/restaurants?include_archived=true").json() == [restaurant]
+    assert client.get(location_url).status_code == 404
+    assert client.get(f"{location_url}/menu-items").status_code == 404
+    assert client.get(f"{location_url}/tables").status_code == 404
+    assert captain.get(f"{location_url}/tables?include_archived=true").json()["names"] == {"2": "Window"}
+    assert captain.get(f"{location_url}/orders").json()["orders"][0]["id"] == order["id"]
+    assert captain.get(f"{order_url}/billing").json()["settled"] is True
+    assert captain.post(f"{location_url}/orders", json=order_payload).status_code == 404
+    assert client.post(f"{location_url}/menus/{menu_id}").status_code == 404
+    assert client.patch(f"/users/{staff['id']}", json={"name": "Ravi Kumar", "restaurant_ids": [restaurant_id]}).status_code == 200
+    assert client.get(f"/menus/{menu_id}").status_code == 200
 
 
 def submit_registration(client, details):

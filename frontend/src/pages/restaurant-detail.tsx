@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { ArrowLeft, BookOpen01, Edit01, Grid01, Link01, MarkerPin01, Plus, Receipt, Tag01, Trash01 } from "@untitledui/icons";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { EmptyState } from "@/components/application/empty-state/empty-state";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
 import { ButtonUtility } from "@/components/base/buttons/button-utility";
 import { CreatePromoCodeModal } from "@/components/billing/create-promo-code-modal";
 import { ErrorBanner } from "@/components/feedback/error-banner";
+import { FormModal } from "@/components/feedback/form-modal";
 import { FeaturedIcon } from "@/components/foundations/featured-icon/featured-icon";
 import { StatCard } from "@/components/layout/stat-card";
 import { AssignMenuModal } from "@/components/menus/assign-menu-modal";
@@ -19,6 +20,7 @@ import { useAsync } from "@/lib/use-async";
 
 export const RestaurantDetail = () => {
     const restaurantId = Number(useParams().restaurantId);
+    const navigate = useNavigate();
 
     const restaurant = useAsync(() => api.getRestaurant(restaurantId), [restaurantId]);
     const menus = useAsync(() => api.listRestaurantMenus(restaurantId), [restaurantId]);
@@ -27,6 +29,9 @@ export const RestaurantDetail = () => {
     const [isAssigning, setIsAssigning] = useState(false);
     const [isCreating, setIsCreating] = useState(false);
     const [isEditing, setIsEditing] = useState(false);
+    const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
+    const [deleteError, setDeleteError] = useState<string>();
     const [promoRestaurantId, setPromoRestaurantId] = useState<number>();
     const [createdPromo, setCreatedPromo] = useState<{ code: string; restaurantId: number }>();
     const [unassigningMenuId, setUnassigningMenuId] = useState<number>();
@@ -37,6 +42,19 @@ export const RestaurantDetail = () => {
         catalog.data?.menus.find((m) => m.id === menuId)?.restaurants.filter((r) => r.id !== restaurantId) ?? [];
 
     const refresh = () => Promise.all([menus.reload(), catalog.reload()]);
+
+    const deleteRestaurant = async () => {
+        setIsDeleting(true);
+        setDeleteError(undefined);
+        try {
+            await api.deleteRestaurant(restaurantId);
+            void navigate("/restaurants", { replace: true });
+        } catch (error) {
+            setDeleteError((error as Error).message);
+        } finally {
+            setIsDeleting(false);
+        }
+    };
 
     const createAndAssign = async (menu: Menu) => {
         await api.assignMenu(restaurantId, menu.id);
@@ -132,6 +150,18 @@ export const RestaurantDetail = () => {
                             </Button>
                             <Button size="md" iconLeading={Link01} onClick={() => setIsAssigning(true)} isDisabled={!r}>
                                 Assign menu
+                            </Button>
+                            <Button
+                                color="secondary-destructive"
+                                size="md"
+                                iconLeading={Trash01}
+                                onClick={() => {
+                                    setDeleteError(undefined);
+                                    setIsDeleteOpen(true);
+                                }}
+                                isDisabled={!r}
+                            >
+                                Delete restaurant
                             </Button>
                         </div>
                     </div>
@@ -234,6 +264,18 @@ export const RestaurantDetail = () => {
 
             {r && (
                 <>
+                    <FormModal
+                        isOpen={isDeleteOpen}
+                        onOpenChange={(open) => !isDeleting && setIsDeleteOpen(open)}
+                        icon={Trash01}
+                        title={`Delete ${r.name}?`}
+                        description="This location will close for new orders. Past orders and invoices will stay available."
+                        submitLabel="Delete restaurant"
+                        isDestructive
+                        isSubmitting={isDeleting}
+                        error={deleteError}
+                        onSubmit={deleteRestaurant}
+                    />
                     <RestaurantModal
                         isOpen={isEditing}
                         onOpenChange={setIsEditing}

@@ -15,7 +15,7 @@ import { UpiReference } from "@/components/billing/upi-reference";
 import { ErrorBanner, InlineError } from "@/components/feedback/error-banner";
 import { FormModal } from "@/components/feedback/form-modal";
 import { PageHeader } from "@/components/layout/page-header";
-import { type Order, type OrderBilling, type OrderLine, type RestaurantMenuItem, type TableLayout, api } from "@/lib/api";
+import { ApiError, type Order, type OrderBilling, type OrderLine, type RestaurantMenuItem, type TableLayout, api } from "@/lib/api";
 import { formatRupees, fromPaise, plural, toPaise } from "@/lib/format";
 import { type OrderItemSummary, summarizeOrderItems } from "@/lib/order-items";
 import { tableLabel, tableNumbers, tableOptionLabel } from "@/lib/tables";
@@ -320,18 +320,24 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
     const isTakeaway = table === undefined;
     const isNewTakeaway = isTakeaway && takeawayOrderId === undefined;
     const savedOrderId = isTakeaway ? null : searchParams.get("order");
+    const isSavedOrder = Boolean(takeawayOrderId ?? savedOrderId);
     const backHref = `/restaurants/${restaurantId}/${isTakeaway ? "takeaway" : "tables"}`;
     const ordersHref: unknown = location.state?.ordersHref;
     const fromOrders = typeof ordersHref === "string" && (ordersHref === "/orders" || ordersHref.startsWith("/orders?"));
-    const returnHref = fromOrders ? ordersHref : isNewTakeaway ? `/restaurants/${restaurantId}/tables` : backHref;
-    const backLabel = fromOrders ? "Back to orders" : isTakeaway && !isNewTakeaway ? "Takeaway orders" : "All tables";
-
-    const restaurant = useAsync(() => api.getRestaurant(restaurantId), [restaurantId]);
+    const restaurant = useAsync(() => api.getRestaurant(restaurantId, isSavedOrder), [restaurantId, isSavedOrder]);
     const tableLayout = useAsync(
-        async () => table === undefined ? undefined : api.getTableLayout(restaurantId),
-        [restaurantId, table],
+        async () => table === undefined ? undefined : api.getTableLayout(restaurantId, isSavedOrder),
+        [restaurantId, table, isSavedOrder],
     );
-    const menu = useAsync(() => api.listRestaurantMenuItems(restaurantId), [restaurantId]);
+    const menu = useAsync(async () => {
+        try {
+            return await api.listRestaurantMenuItems(restaurantId);
+        } catch (error) {
+            // A saved order can still be opened after its restaurant leaves the active catalog.
+            if (isSavedOrder && error instanceof ApiError && error.status === 404) return null;
+            throw error;
+        }
+    }, [restaurantId, isSavedOrder]);
     useEffect(() => {
         const timer = setInterval(() => void Promise.all([menu.reload(), tableLayout.reload()]), STOCK_REFRESH_MS);
         return () => clearInterval(timer);
@@ -372,6 +378,9 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
 
     const order = active.data?.order;
     const bill = active.data?.bill;
+    const fromArchivedRestaurant = !!order && menu.data === null;
+    const returnHref = fromOrders ? ordersHref : fromArchivedRestaurant ? "/orders" : isNewTakeaway ? `/restaurants/${restaurantId}/tables` : backHref;
+    const backLabel = fromOrders || fromArchivedRestaurant ? "Back to orders" : isTakeaway && !isNewTakeaway ? "Takeaway orders" : "All tables";
     const orderItems = summarizeOrderItems(order?.items ?? []);
     const r = restaurant.data;
     const configuredTable = table !== undefined && Number.isInteger(table) &&
@@ -515,7 +524,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
     const error = restaurant.error ?? menu.error ?? active.error ?? tableLayout.error;
 
     if (order && bill?.status === "checked_out") {
-        if ((!r && restaurant.isLoading) || (!menu.data && menu.isLoading) ||
+        if ((!r && restaurant.isLoading) || (menu.data === undefined && menu.isLoading) ||
             (table !== undefined && !tableLayout.data && tableLayout.isLoading) ||
             (missingNamesOrderId !== undefined && !historicalNames.data && historicalNames.isLoading)) {
             return <p role="status">Loading invoice…</p>;

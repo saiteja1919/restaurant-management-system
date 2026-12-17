@@ -19,7 +19,7 @@ interface FormModalProps {
     isSubmitDisabled?: boolean;
     error?: string;
     onSubmit: () => void;
-    children: ReactNode;
+    children?: ReactNode;
     /** Modal width. */
     width?: "md" | "lg";
 }
