@@ -149,7 +149,7 @@ export const Orders = () => {
                     {isAdmin && (
                         <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="View">
                             <Button size="sm" color={showReport ? "primary" : "secondary"} aria-pressed={showReport} onClick={openReport}>
-                                Finalized bills
+                                Invoices and expenses
                             </Button>
                             <Button size="sm" color={showReport ? "secondary" : "primary"} aria-pressed={!showReport} onClick={() => setParams(listParams(selectedLocation, undefined, undefined))}>
                                 Order history

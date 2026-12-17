@@ -1,11 +1,11 @@
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC
+from datetime import UTC, datetime
 from os import getenv
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Query, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -22,6 +22,17 @@ from auth import (
     require_valid_token,
 )
 from database import SQLITE_INTEGER_MAX, Base, create_database_engine, get_database_url
+from expenses import (
+    ExpenseReport,
+    ExpenseReportInput,
+    ExpenseReportNotFound,
+    ExpenseReportPage,
+    ExpenseRepository,
+    ExpenseStatus,
+    ExpenseStatusConflict,
+    ExpenseStatusUpdate,
+    migrate_expense_reports,
+)
 from images import ImageUploadSignature, image_upload_signature
 from menus import (
     Menu,
@@ -45,6 +56,7 @@ from menus import (
     NewMenuItem,
     migrate_menu_items,
 )
+from money import format_rupees
 from orders import (
     AccountingPage,
     BillAmounts,
@@ -118,6 +130,7 @@ async def lifespan(
     try:
         migrate_order_invoice_numbers(engine)
         Base.metadata.create_all(engine)
+        migrate_expense_reports(engine)
         migrate_checkout_attribution(engine)
         migrate_abandonment_attribution(engine)
         migrate_menu_items(engine)
@@ -131,6 +144,7 @@ async def lifespan(
             "menu_repository": menus,
             "order_repository": OrderRepository(engine, menus, users),
             "user_repository": users,
+            "expense_repository": ExpenseRepository(engine, users),
         }
     finally:
         engine.dispose()
@@ -694,24 +708,123 @@ def record_split_payment(order_id: int, payment: SplitPaymentInput, repository: 
     return repository.record_split_payment(order_id, payment)
 
 
+def _accounting_date_range(
+    date_from: datetime | None, date_before: datetime | None,
+) -> tuple[datetime | None, datetime | None]:
+    try:
+        start = date_from.astimezone(UTC) if date_from is not None else None
+        end = date_before.astimezone(UTC) if date_before is not None else None
+    except OverflowError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Date is outside the supported range") from error
+    if start is not None and end is not None and start >= end:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Start date must be before the end of the range")
+    return start, end
+
+
+AccountingLocation = Annotated[int | None, Query(ge=1, le=SQLITE_INTEGER_MAX)]
+
+
+class AccountingScope:
+    def __init__(
+        self,
+        restaurant_id: AccountingLocation = None,
+        date_from: AwareDatetime | None = None,
+        date_before: AwareDatetime | None = None,
+    ) -> None:
+        self.restaurant_id = restaurant_id
+        self.start, self.before = _accounting_date_range(date_from, date_before)
+
+
+ReportScope = Annotated[AccountingScope, Depends()]
+
+
 @admin.get("/accounting")
 def list_accounting(
     repository: Orders,
-    restaurant_id: Annotated[int | None, Query(ge=1, le=SQLITE_INTEGER_MAX)] = None,
+    restaurant_id: AccountingLocation = None,
     method: PaymentMethod | None = None,
     checked_out_from: AwareDatetime | None = None,
     checked_out_before: AwareDatetime | None = None,
     page: Annotated[int, Query(ge=1, le=SQLITE_INTEGER_MAX // 100)] = 1,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> AccountingPage:
-    try:
-        start = checked_out_from.astimezone(UTC) if checked_out_from is not None else None
-        end = checked_out_before.astimezone(UTC) if checked_out_before is not None else None
-    except OverflowError as error:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Checkout date is outside the supported range") from error
-    if start is not None and end is not None and start >= end:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Checkout start must be before the end of the range")
+    start, end = _accounting_date_range(checked_out_from, checked_out_before)
     return repository.list_accounting(restaurant_id, method, page, limit, checked_out_from=start, checked_out_before=end)
+
+
+def get_expense_repository(request: Request) -> ExpenseRepository:
+    return request.state.expense_repository
+
+
+Expenses = Annotated[ExpenseRepository, Depends(get_expense_repository)]
+ExpenseReportID = Annotated[int, Path(ge=1, le=SQLITE_INTEGER_MAX)]
+
+
+@app.exception_handler(ExpenseReportNotFound)
+async def expense_report_not_found(_: Request, error: Exception) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(error)})
+
+
+@app.exception_handler(ExpenseStatusConflict)
+async def expense_status_conflict(_: Request, error: Exception) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={"detail": str(error)})
+
+
+@app.post("/expense-reports", status_code=status.HTTP_201_CREATED)
+def submit_expense_report(
+    expense: ExpenseReportInput, repository: Expenses, restaurants: Repository, user: CurrentUser,
+) -> ExpenseReport:
+    require_restaurant_access(expense.restaurant_id, user)
+    get_restaurant(expense.restaurant_id, restaurants)
+    return repository.create(expense, user)
+
+
+@app.get("/expense-reports")
+def list_expense_reports(
+    repository: Expenses,
+    user: CurrentUser,
+    scope: ReportScope,
+    status: ExpenseStatus | None = None,
+    page: Annotated[int, Query(ge=1, le=SQLITE_INTEGER_MAX // 100)] = 1,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> ExpenseReportPage:
+    return repository.list_reports(
+        user, scope.restaurant_id, page, limit, status=status, date_from=scope.start, date_before=scope.before,
+    )
+
+
+@app.get("/expense-reports/{report_id}")
+def get_expense_report(report_id: ExpenseReportID, repository: Expenses, user: CurrentUser) -> ExpenseReport:
+    return repository.get_report(report_id, user)
+
+
+@admin.patch("/expense-reports/{report_id}/status")
+def change_expense_status(
+    report_id: ExpenseReportID, change: ExpenseStatusUpdate, repository: Expenses, user: CurrentUser,
+) -> ExpenseReport:
+    return repository.change_status(report_id, change, user)
+
+
+class AccountingSummary(BaseModel):
+    inflow: dict[str, str]
+    outflow: dict[str, str]
+    net: str
+
+
+@admin.get("/accounting/summary")
+def accounting_summary(
+    orders: Orders, expenses: Expenses, scope: ReportScope, method: PaymentMethod | None = None,
+) -> AccountingSummary:
+    payments = orders.collection_totals_paise(
+        scope.restaurant_id, method=method, checked_out_from=scope.start, checked_out_before=scope.before,
+    )
+    total = sum(payments.values())
+    outflow = expenses.reimbursed_total_paise(scope.restaurant_id, date_from=scope.start, date_before=scope.before)
+    return AccountingSummary(
+        inflow={**{method.value: format_rupees(amount) for method, amount in payments.items()}, "total": format_rupees(total)},
+        outflow={"expenses": format_rupees(outflow)},
+        net=format_rupees(total - outflow),
+    )
 
 
 @app.patch("/orders/{order_id}/payments/upi-reference", dependencies=[Depends(require_order_access)])

@@ -18,10 +18,10 @@ Takeaway and dine-in ordering, checkout, and payment recording are available in 
 | [Order history](features/orders.md#orders-view) | Backend and frontend list accessible orders across locations, with type and status filters and links to saved orders. Dine-in and takeaway orders share a per-location invoice sequence. |
 | [Checkout](features/checkout-and-payment.md#bill-finalization-for-takeaway-and-dine-in) | Checkout locks the bill and records the time and staff member. Admins can see who checked out the order. Zero-balance bills settle automatically. |
 | [Payment recording](features/checkout-and-payment.md#payment-recording-for-takeaway-and-dine-in) | Staff can record the full balance against one, two, or three of card, UPI, and cash. Receipts show the amount recorded for each method. |
-| [Accounting](features/checkout-and-payment.md#accounting) | Admins can see every payment portion on each invoice, filter by location, payment method, and checkout date, view collection totals for the filters, and review missing UPI references. Captains can correct a saved reference or submit a missing one from the receipt. |
+| [Accounting](features/checkout-and-payment.md#accounting) | Admins see invoices and expense reports, filter the list by location, date, record type, and invoice payment method, and view inflow, outflow, and net for the selected location and dates. Captains can correct a saved UPI reference or submit a missing one from the receipt. |
 | [Promo codes](features/promo-codes.md) | Admins create global or restaurant-specific codes from the dashboard or scoped codes from a restaurant detail page. Flat discounts have an optional minimum bill, and percentage discounts have a minimum and cap. Staff can select one code from a dropdown with descriptions and conditions. The bill flags a selected code as inactive when the subtotal falls below its minimum. |
 | [Meal subscriptions](features/subscriptions.md) | Planned. Monthly billing and payment. |
-| [Expenses](features/expenses.md) | Planned. Can be developed independently of checkout. |
+| [Expenses](features/expenses.md) | Admins and captains submit expense reports. Admins approve reports and record reimbursements from the Accounting list. |
 
 Active orders and unpaid bills block changes to the menu items they reference. [Menu item changes](features/orders.md#menu-item-changes)
 

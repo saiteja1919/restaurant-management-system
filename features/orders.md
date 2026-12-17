@@ -29,7 +29,7 @@ On an open order, **Manage entries** expands a summary row with multiple saved e
 
 Choose **Orders** in the left navigation to see orders from **All locations** you can access, newest first. Each order shows its location alongside its invoice number. Select a single location to view its orders in descending invoice order. Choose **All orders**, **Dine-in**, or **Takeaway** to filter by order type. Use **Status** to show **In progress**, **Awaiting payment**, **Settled**, or **Abandoned** orders. **Settled** includes paid orders and orders with a zero balance at checkout. **Checked out (all)** includes both **Settled** and **Awaiting payment**. Select an invoice to open that exact order, even if its table has since been reused. **Back to orders** restores the location and both filters. Captains can only view orders at their assigned locations.
 
-Admins see **Accounting** in the same navigation slot. It opens **Finalized bills**, and admins can choose **Order history** there to see orders of any status with the existing type and status filters. See [accounting and UPI references](checkout-and-payment.md#accounting).
+Admins see **Accounting** in the same navigation slot. It opens **Invoices and expenses**, and admins can choose **Order history** there to see orders of any status with the existing type and status filters. See [accounting and UPI references](checkout-and-payment.md#accounting).
 
 ## Dine-in tables
 

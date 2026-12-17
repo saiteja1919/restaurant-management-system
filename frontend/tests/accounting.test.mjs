@@ -20,11 +20,24 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
         entries, has_more: false, payment_count: 3,
         total: "350.00", totals_by_method: { cash: "100.00", card: "100.00", upi: "150.00" },
     };
-    const upiReport = {
-        ...fullReport, payment_count: 1, total: "150.00",
-        totals_by_method: { cash: "0.00", card: "0.00", upi: "150.00" },
-    };
     const restaurants = [{ id: 1, name: "Central", location: "Downtown", table_count: 4 }];
+    const expenses = {
+        reports: [{
+            id: 1, restaurant_id: 1, label: "Cleaning supplies", amount: "450.00",
+            status: "in_review", submitted_by: "Ravi", submitted_at: "2026-12-16T10:00:00Z",
+        }, {
+            id: 2, restaurant_id: 1, label: "Kitchen supplies", amount: "120.00",
+            status: "rejected", submitted_by: "Ravi", submitted_at: "2026-12-15T10:00:00Z",
+            description: "Supplies for the kitchen", rejection_reason: "Please include the receipt",
+        }],
+        has_more: true,
+    };
+    const summary = {
+        inflow: { cash: "100.00", card: "100.00", upi: "150.00", total: "350.00" },
+        outflow: { expenses: "450.00" },
+        net: "-100.00",
+    };
+    const upiSummary = { ...summary, inflow: { cash: "0.00", card: "0.00", upi: "150.00", total: "150.00" }, net: "-300.00" };
     const server = await createServer({
         root: fileURLToPath(new URL("../", import.meta.url)),
         cacheDir: "node_modules/.vite-accounting-test",
@@ -36,9 +49,11 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
             enforce: "pre",
             transform(_source, id) {
                 if (id.endsWith("/src/lib/use-async.ts")) {
-                    return `export const useAsync = (_load, deps = []) => ({
-                        data: deps.length === 0 ? ${JSON.stringify(restaurants)} :
-                            deps[1] === "upi" ? ${JSON.stringify(upiReport)} : ${JSON.stringify(fullReport)},
+                    return `export const useAsync = (load, deps = []) => ({
+                        data: ["listExpenseReports", "loadExpenses"].includes(load.name) ? ${JSON.stringify(expenses)} :
+                            load.name === "loadCashFlow" ? (deps[3] === "upi" ? ${JSON.stringify(upiSummary)} : ${JSON.stringify(summary)}) :
+                            load.name === "loadCatalog" ? { restaurants: ${JSON.stringify(restaurants)}, menus: [], menusByRestaurant: new Map() } :
+                            deps.length === 0 ? ${JSON.stringify(restaurants)} : ${JSON.stringify(fullReport)},
                     });`;
                 }
                 if (id.endsWith("/src/providers/auth-provider.tsx")) {
@@ -63,28 +78,126 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
             for (const portion of ["Cash ₹100", "Card ₹100", "UPI ₹150"]) assert.ok(breakdown.includes(portion));
             assert.match(html, /₹350 paid/);
         }
-        assert.equal(full.match(/Total collected<\/p>[\s\S]*?<p\b[^>]*>([^<]+)<\/p>/)?.[1], "₹350");
-        assert.equal(filtered.match(/UPI collected<\/p>[\s\S]*?<p\b[^>]*>([^<]+)<\/p>/)?.[1], "₹150");
+        assert.doesNotMatch(full, /Total collected/);
+        assert.doesNotMatch(filtered, /UPI collected/);
+        assert.match(filtered, /Total<\/dt><dd[^>]*>₹150<\/dd>/);
+        assert.match(filtered, /Expenses<\/dt><dd[^>]*>₹450<\/dd>/);
 
         await context.test("shows one Filters button with the filter fields closed", () => {
             const buttons = full.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? [];
             assert.equal(buttons.filter((button) => button.includes(">Filters<")).length, 1);
-            assert.doesNotMatch(full, /<select\b|<input\b[^>]*type="date"/);
+            assert.doesNotMatch(full, /<input\b[^>]*type="date"/);
         });
 
         await context.test("puts every applied filter and its clear button in an outlined chip", () => {
-            const html = render("/orders?restaurant=1&method=upi&from=2026-12-16&to=2026-12-17");
+            const html = render("/orders?restaurant=1&method=upi&from=2026-12-16&to=2026-12-17&record=invoices");
             const appliedFilters = html.match(/<ul\b[^>]*aria-label="Applied filters"[^>]*>([\s\S]*?)<\/ul>/)?.[1];
             assert.ok(appliedFilters, "Expected an Applied filters list beside the Filters button");
             const chips = appliedFilters.match(/<li\b[^>]*>[\s\S]*?<\/li>/g) ?? [];
-            assert.equal(chips.length, 3);
-            for (const filter of ["location", "payment method", "checkout date"]) {
+            assert.equal(chips.length, 4);
+            for (const filter of ["location", "payment method", "date", "record type"]) {
                 const chip = chips.find((item) => new RegExp(`<button\\b[^>]*aria-label="Remove ${filter} filter"`).test(item));
                 assert.ok(chip, `Missing chip with clear button for ${filter}`);
                 const classes = chip.match(/^<li\b[^>]*class="([^"]+)"/)?.[1].split(/\s+/) ?? [];
                 assert.ok(classes.includes("border") || classes.includes("ring-1"), `Missing outline around ${filter}`);
             }
-            assert.doesNotMatch(html, /<select\b|<input\b[^>]*type="date"/);
+            assert.doesNotMatch(html, /<input\b[^>]*type="date"/);
+        });
+
+        await context.test("shows expense reports inside Accounting alongside invoices", () => {
+            assert.match(full, /Expense reports/);
+            assert.match(full, /Log expense/);
+            assert.match(full, /Cleaning supplies/);
+            assert.match(full, /Ravi/);
+            assert.match(full, /In review/);
+            assert.match(full, /Approve/);
+            assert.match(full, />Reject<\/span>/);
+            const statusFilter = full.match(/<select\b[^>]*aria-label="Expense report status"[^>]*>([\s\S]*?)<\/select>/)?.[1];
+            assert.ok(statusFilter);
+            for (const label of ["All statuses", "In review", "Approved", "Reimbursed", "Rejected"]) {
+                assert.ok(statusFilter.includes(`>${label}</option>`));
+            }
+        });
+
+        await context.test("shows independent expense pagination when older reports exist", () => {
+            const html = render("/orders?page=2");
+            const pagination = html.match(/<nav\b[^>]*aria-label="Expense report pages"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
+            assert.ok(pagination);
+            assert.match(pagination, />Page 1<\/span>/);
+            assert.match(pagination, /disabled=""[^>]*>[\s\S]*?Newer expenses/);
+            assert.match(pagination, /Older expenses/);
+            assert.match(html, />Page 2<\/span>/);
+        });
+
+        await context.test("lets admins collapse the expense report list and keep Log expense accessible", async () => {
+            const getToggle = (html) => (html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? [])
+                .find((button) => button.includes("Expense reports"));
+            const expanded = getToggle(full);
+            assert.ok(expanded);
+            assert.match(expanded, /aria-expanded="true"/);
+
+            const { ExpenseReports } = await server.ssrLoadModule("/src/components/billing/expense-reports.tsx");
+            const collapsed = renderToStaticMarkup(createElement(ExpenseReports, {
+                locationLabels: new Map([[1, "Central"]]),
+                isAdmin: true,
+                isExpanded: false,
+                onToggle: () => {},
+            }));
+            const collapsedToggle = getToggle(collapsed);
+            assert.match(collapsedToggle, /aria-expanded="false"/);
+            const listId = collapsedToggle.match(/aria-controls="([^"]+)"/)?.[1];
+            assert.ok(listId);
+            const hiddenList = collapsed.indexOf(`<div id="${listId}" hidden=""`);
+            const logExpense = collapsed.indexOf("Log expense");
+            assert.ok(logExpense >= 0 && hiddenList > logExpense);
+        });
+
+        await context.test("filters the list by record type while keeping all three cash-flow blocks", () => {
+            const invoices = render("/orders?record=invoices");
+            const expensesOnly = render("/orders?record=expenses");
+            assert.match(invoices, /Invoice #25/);
+            assert.doesNotMatch(invoices, /Cleaning supplies/);
+            assert.match(expensesOnly, /Cleaning supplies/);
+            assert.doesNotMatch(expensesOnly, /Invoice #25/);
+            for (const html of [invoices, expensesOnly]) {
+                assert.match(html, />Inflow<\/h2>/);
+                assert.match(html, />Outflow<\/h2>/);
+                assert.match(html, />Net<\/h2>/);
+            }
+        });
+
+        await context.test("captain report actions are limited to submitting and viewing", async () => {
+            const { MyExpenseReports } = await server.ssrLoadModule("/src/pages/my-expense-reports.tsx");
+            const html = renderToStaticMarkup(createElement(MyExpenseReports));
+            assert.match(html, /My expense reports/);
+            assert.match(html, /Log expense/);
+            assert.match(html, /Cleaning supplies/);
+            assert.match(html, /Older expenses/);
+            assert.match(html, /Supplies for the kitchen/);
+            assert.match(html, /Please include the receipt/);
+            assert.match(html, /Log new expense/);
+            assert.doesNotMatch(html, />(Approve|Reject|Mark reimbursed)<\/span>/);
+        });
+
+        await context.test("Accounting shows customer inflow, the expenses total, and one signed net", async () => {
+            for (const [heading, labels] of [
+                ["Inflow", ["Cash", "Card", "UPI", "Total"]],
+                ["Outflow", ["Expenses"]],
+                ["Net", ["-₹100"]],
+            ]) {
+                const block = full.match(new RegExp(`<section[^>]*>[\\s\\S]*?<h2[^>]*>${heading}</h2>([\\s\\S]*?)</section>`))?.[1];
+                assert.ok(block, `Expected a ${heading} block`);
+                for (const label of labels) assert.ok(block.includes(label));
+            }
+            assert.equal(full.match(/>Net<\/h2>/g)?.length, 1);
+            const { formatRupees } = await server.ssrLoadModule("/src/lib/format.ts");
+            assert.equal(formatRupees("-10000000000000001.25"), "-₹10,00,00,00,00,00,00,001.25");
+        });
+
+        await context.test("the home dashboard shows no Accounting totals", async () => {
+            const { Dashboard } = await server.ssrLoadModule("/src/pages/dashboard.tsx");
+            const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(Dashboard)));
+            assert.doesNotMatch(html, />(Inflow|Outflow|Net)<\/h2>/);
         });
     } finally {
         await server.close();

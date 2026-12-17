@@ -1,27 +1,33 @@
 import { useState } from "react";
-import { BankNote01, CreditCard01, FilterLines, QrCode01, Wallet02, XClose } from "@untitledui/icons";
+import { FilterLines, XClose } from "@untitledui/icons";
 import { Link, useSearchParams } from "react-router";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { NativeSelect } from "@/components/base/select/select-native";
+import { AccountingCashFlow } from "@/components/billing/accounting-cash-flow";
 import { CheckoutDetails } from "@/components/billing/checkout-details";
+import { ExpenseReports } from "@/components/billing/expense-reports";
 import { UpiReference } from "@/components/billing/upi-reference";
 import { ErrorBanner, InlineError } from "@/components/feedback/error-banner";
 import { FormModal } from "@/components/feedback/form-modal";
-import { StatCard } from "@/components/layout/stat-card";
 import { api, type AccountingEntry, type PaymentMethod } from "@/lib/api";
-import { formatRupees, plural } from "@/lib/format";
+import { formatRupees } from "@/lib/format";
 import { orderEditorPath } from "@/lib/order-links";
 import { useAsync } from "@/lib/use-async";
 
 const methods = [
-    { value: "card", label: "Card", icon: CreditCard01 },
-    { value: "upi", label: "UPI", icon: QrCode01 },
-    { value: "cash", label: "Cash", icon: BankNote01 },
+    { value: "card", label: "Card" },
+    { value: "upi", label: "UPI" },
+    { value: "cash", label: "Cash" },
 ] as const;
 
-const checkoutBoundary = (value: string, followingDay = false) => {
+const recordTypes = [
+    { value: "invoices", label: "Invoices" },
+    { value: "expenses", label: "Expenses" },
+] as const;
+
+const dateBoundary = (value: string, followingDay = false) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
     const date = new Date(`${value}T00:00:00`);
     if (date.getDate() !== Number(value.slice(8))) return undefined;
@@ -33,12 +39,12 @@ const checkoutBoundary = (value: string, followingDay = false) => {
     return iso.length === 24 && !iso.startsWith("0000") ? iso : undefined;
 };
 
-const checkoutRange = (from: string, to: string) => {
-    const start = checkoutBoundary(from);
-    const before = checkoutBoundary(to, true);
+const dateRange = (from: string, to: string) => {
+    const start = dateBoundary(from);
+    const before = dateBoundary(to, true);
     let error: string | undefined;
-    if ((from && !start) || (to && !before)) error = "Enter valid checkout dates.";
-    else if (from && to && from > to) error = "The checkout end date must be on or after the start date.";
+    if ((from && !start) || (to && !before)) error = "Enter valid dates.";
+    else if (from && to && from > to) error = "The end date must be on or after the start date.";
     return { start, before, error };
 };
 
@@ -54,7 +60,7 @@ const dateFilterLabel = (from: string, to: string) => {
     return from === to ? formatDateFilter(from) : `${formatDateFilter(from)} – ${formatDateFilter(to)}`;
 };
 
-type ReportFilters = Record<"restaurant" | "method" | "from" | "to", string>;
+type ReportFilters = Record<"restaurant" | "method" | "from" | "to" | "record", string>;
 
 const FilterChip = ({ name, value, clear }: { name: string; value: string; clear: () => void }) => (
     <li className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-secondary bg-primary py-0.5 pr-0.5 pl-3 text-sm text-secondary">
@@ -90,19 +96,24 @@ const groupInvoices = (entries: AccountingEntry[]) => {
 export const AccountingReport = ({ restaurantId, locationLabels }: { restaurantId?: number; locationLabels: ReadonlyMap<number, string> }) => {
     const [params, setParams] = useSearchParams();
     const [draft, setDraft] = useState<ReportFilters>();
-    const selectedMethod = methods.find(({ value }) => value === params.get("method"));
+    const [expensesExpanded, setExpensesExpanded] = useState(true);
+    const recordType = recordTypes.find(({ value }) => value === params.get("record"));
+    const showInvoices = recordType?.value !== "expenses";
+    const showExpenses = recordType?.value !== "invoices";
+    const selectedMethod = showInvoices ? methods.find(({ value }) => value === params.get("method")) : undefined;
     const method = selectedMethod?.value;
     const from = params.get("from") ?? "";
     const to = params.get("to") ?? "";
-    const { start, before, error: dateError } = checkoutRange(from, to);
-    const draftError = draft && checkoutRange(draft.from, draft.to).error;
+    const { start, before, error: dateError } = dateRange(from, to);
+    const draftError = draft && dateRange(draft.from, draft.to).error;
     const locationLabel = restaurantId === undefined ? undefined : locationLabels.get(restaurantId);
     const requestedPage = Number(params.get("page"));
     const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
-    const { data, isLoading, error, reload } = useAsync(
-        async () => dateError ? undefined : api.listAccounting(restaurantId, method, page, { from: start, before }),
-        [restaurantId, method, page, start, before, dateError],
-    );
+    const scope = { restaurantId, from: start, before };
+    const loadCashFlow = async () => dateError ? undefined : api.getAccountingSummary(scope, method);
+    const cashFlow = useAsync(loadCashFlow, [restaurantId, start, before, method, dateError]);
+    const loadInvoices = async () => dateError || !showInvoices ? undefined : api.listAccounting(restaurantId, method, page, scope);
+    const { data, isLoading, error, reload } = useAsync(loadInvoices, [restaurantId, method, page, start, before, dateError, showInvoices]);
     const invoices = groupInvoices(data?.entries ?? []);
 
     const changeFilters = (values: Partial<ReportFilters>, nextPage = 1) => {
@@ -121,19 +132,20 @@ export const AccountingReport = ({ restaurantId, locationLabels }: { restaurantI
     };
 
     return (
-        <section aria-label="Finalized bills" className="flex flex-col gap-4">
+        <section aria-label="Accounting records" className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2">
                 <Button
                     size="sm" color="secondary" iconLeading={FilterLines} aria-haspopup="dialog"
-                    onClick={() => setDraft({ restaurant: restaurantId?.toString() ?? "", method: method ?? "", from, to })}
+                    onClick={() => setDraft({ restaurant: restaurantId?.toString() ?? "", method: method ?? "", from, to, record: recordType?.value ?? "" })}
                 >
                     Filters
                 </Button>
-                {(locationLabel || selectedMethod || from || to) && (
+                {(locationLabel || selectedMethod || from || to || recordType) && (
                     <ul aria-label="Applied filters" className="flex max-w-full flex-wrap items-center gap-2">
                         {locationLabel && <FilterChip name="location" value={locationLabel} clear={() => changeFilters({ restaurant: "" })} />}
                         {selectedMethod && <FilterChip name="payment method" value={selectedMethod.label} clear={() => changeFilters({ method: "" })} />}
-                        {(from || to) && <FilterChip name="checkout date" value={dateFilterLabel(from, to)} clear={() => changeFilters({ from: "", to: "" })} />}
+                        {(from || to) && <FilterChip name="date" value={dateFilterLabel(from, to)} clear={() => changeFilters({ from: "", to: "" })} />}
+                        {recordType && <FilterChip name="record type" value={recordType.label} clear={() => changeFilters({ record: "" })} />}
                     </ul>
                 )}
             </div>
@@ -142,13 +154,13 @@ export const AccountingReport = ({ restaurantId, locationLabels }: { restaurantI
                     isOpen
                     onOpenChange={(open) => !open && setDraft(undefined)}
                     icon={FilterLines}
-                    title="Filter finalized bills"
+                    title="Filter Accounting records"
                     submitLabel="Apply filters"
                     isSubmitDisabled={Boolean(draftError)}
                     error={draftError}
                     onSubmit={() => {
                         if (draftError) return;
-                        changeFilters(draft);
+                        changeFilters({ ...draft, method: draft.record === "expenses" ? "" : draft.method });
                         setDraft(undefined);
                     }}
                 >
@@ -159,29 +171,52 @@ export const AccountingReport = ({ restaurantId, locationLabels }: { restaurantI
                         onChange={(event) => changeDraft("restaurant", event.currentTarget.value)}
                     />
                     <NativeSelect
+                        label="Record type"
+                        value={draft.record}
+                        options={[{ label: "Invoices and expenses", value: "" }, ...recordTypes]}
+                        hint="Choose which records to include in the list."
+                        onChange={(event) => changeDraft("record", event.currentTarget.value)}
+                    />
+                    <NativeSelect
                         label="Payment method"
                         value={draft.method}
                         options={[{ label: "All payment methods", value: "" }, ...methods]}
+                        hint="Filters invoice inflow and the invoice list."
+                        disabled={draft.record === "expenses"}
                         onChange={(event) => changeDraft("method", event.currentTarget.value)}
                     />
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <Input label="Checkout from" type="date" value={draft.from} onChange={(value) => changeDraft("from", value)} />
-                        <Input label="Checkout to" type="date" value={draft.to} onChange={(value) => changeDraft("to", value)} />
+                        <Input label="Date from" type="date" value={draft.from} onChange={(value) => changeDraft("from", value)} />
+                        <Input label="Date to" type="date" value={draft.to} onChange={(value) => changeDraft("to", value)} />
                     </div>
+                    <p className="text-sm text-tertiary">Dates use invoice checkout and expense reimbursement. Expenses awaiting reimbursement use their submission date.</p>
                 </FormModal>
             )}
             {dateError ? (
                 <InlineError message={dateError} />
-            ) : error ? <ErrorBanner error={error} onRetry={reload} /> : isLoading || !data ? (
+            ) : (
+                <>
+                    {cashFlow.error ? (
+                        <ErrorBanner error={cashFlow.error} onRetry={cashFlow.reload} />
+                    ) : <AccountingCashFlow data={cashFlow.isLoading ? undefined : cashFlow.data} />}
+                    {showExpenses && (
+                        <ExpenseReports
+                            key={[restaurantId, start, before].join("/")}
+                            locationLabels={locationLabels}
+                            scope={scope}
+                            onChange={cashFlow.reload}
+                            isExpanded={expensesExpanded}
+                            onToggle={() => setExpensesExpanded((expanded) => !expanded)}
+                            isAdmin
+                        />
+                    )}
+                </>
+            )}
+            {dateError || !showInvoices ? null : error ? <ErrorBanner error={error} onRetry={reload} /> : isLoading || !data ? (
                 <p role="status" className="text-sm text-tertiary">Loading bills…</p>
             ) : (
                 <>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                        <StatCard label={selectedMethod ? `${selectedMethod.label} collected` : "Total collected"} icon={selectedMethod?.icon ?? Wallet02} value={formatRupees(data.total)} hint={plural(data.payment_count, "payment")} />
-                        {!selectedMethod && methods.map(({ value, label, icon }) => (
-                            <StatCard key={value} label={label} icon={icon} value={formatRupees(data.totals_by_method[value])} />
-                        ))}
-                    </div>
+                    <h2 className="text-md font-semibold text-primary">Invoices</h2>
                     {invoices.length ? (
                         <ul className="divide-y divide-secondary rounded-xl bg-primary shadow-xs ring-1 ring-secondary">
                             {invoices.map(({ bill, payments }) => (

@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -178,6 +179,8 @@ def verify_revoked(as_user, username):
 # What a captain may call. Any route added later must be listed here or be admin-only.
 CAPTAIN_ROUTES = {
     ("get", "/auth/me"),
+    ("get", "/expense-reports"),
+    ("post", "/expense-reports"),
     ("get", "/orders"),
     ("get", "/restaurants"),
     ("get", "/restaurants/{restaurant_id}"),
@@ -186,6 +189,7 @@ CAPTAIN_ROUTES = {
 }
 
 CAPTAIN_SCOPED_ROUTES = {
+    ("get", "/expense-reports/{report_id}"),
     ("get", "/restaurants/{restaurant_id}/tables"),
     ("post", "/restaurants/{restaurant_id}/orders"),
     ("get", "/restaurants/{restaurant_id}/orders"),
@@ -224,11 +228,7 @@ def test_every_route_needs_a_token_and_captains_only_reach_their_own(client, ano
     assert CAPTAIN_ROUTES < routes
 
     for method, path in routes:
-        url = path.replace("{", "").replace("}", "")
-        for name in (
-            "restaurant_id", "menu_id", "item_id", "user_id", "order_id", "request_id", "invoice_number", "table_number", "line_id"
-        ):
-            url = url.replace(name, "1")
+        url = re.sub(r"\{[^}]+\}", "1", path)
         body = {} if method == "get" else {"json": {}}
         assert anonymous.request(method, url, **body).status_code == 401, (method, path)
         if (method, path) in CAPTAIN_SCOPED_ROUTES:

@@ -4,7 +4,7 @@ const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "IN
 export const formatRupees = (amount: string) => {
     const value = Number(amount);
     if (!Number.isFinite(value)) return `₹${amount}`;
-    return value % 1 === 0 ? rupees.format(value) : rupees.format(value).replace(/(\.\d)$/, "$10");
+    return rupees.format(amount as `${number}`).replace(/(\.\d)$/, "$10");
 };
 
 export const toPaise = (amount: string) => Math.round(Number(amount) * 100);

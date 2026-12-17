@@ -200,6 +200,39 @@ interface AccountingPage {
     total: string;
 }
 
+export type ExpenseStatus = "in_review" | "approved" | "reimbursed" | "rejected";
+export type ExpenseReportInput = { restaurant_id: number; label: string; amount: string; description?: string | null };
+export type ExpenseReport = ExpenseReportInput & {
+    id: number;
+    status: ExpenseStatus;
+    submitted_by: string | null;
+    submitted_at: string;
+    approved_by: string | null;
+    approved_at: string | null;
+    rejected_by: string | null;
+    rejected_at: string | null;
+    rejection_reason: string | null;
+    reimbursed_by: string | null;
+    reimbursed_at: string | null;
+};
+
+interface ExpenseReportPage {
+    reports: ExpenseReport[];
+    has_more: boolean;
+}
+
+export interface AccountingSummary {
+    inflow: Record<PaymentMethod | "total", string>;
+    outflow: { expenses: string };
+    net: string;
+}
+
+export interface AccountingScope {
+    restaurantId?: number;
+    from?: string;
+    before?: string;
+}
+
 export type PromoCode = { code: string; restaurant_id?: number; description?: string } & (
     | { discount: string; minimum_bill?: string }
     | { type: "percentage"; percentage: string; minimum_bill: string; maximum_discount: string }
@@ -322,6 +355,14 @@ async function addOrderItems(orderId: number, items: OrderLineInput[], onSaved: 
     onSaved(items.length);
 }
 
+const accountingScopeParams = ({ restaurantId, from, before }: AccountingScope) => {
+    const params = new URLSearchParams();
+    if (restaurantId !== undefined) params.set("restaurant_id", String(restaurantId));
+    if (from) params.set("date_from", from);
+    if (before) params.set("date_before", before);
+    return params;
+};
+
 export const api = {
     imageUploadSignature: () => request<{ upload_url: string; api_key: string; signature: string; params: Record<string, string> }>("/images/upload-signature", { method: "POST" }),
     login: (username: string, password: string) => request<LoginResult>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
@@ -415,6 +456,23 @@ export const api = {
         if (checkout?.before) params.set("checked_out_before", checkout.before);
         return request<AccountingPage>(`/accounting?${params}`);
     },
+    getAccountingSummary: (scope: AccountingScope, method?: PaymentMethod) => {
+        const params = accountingScopeParams(scope);
+        if (method) params.set("method", method);
+        return request<AccountingSummary>(`/accounting/summary?${params}`);
+    },
+    listExpenseReports: (scope: AccountingScope, page: number, status?: ExpenseStatus) => {
+        const params = accountingScopeParams(scope);
+        params.set("page", String(page));
+        if (status) params.set("status", status);
+        return request<ExpenseReportPage>(`/expense-reports?${params}`);
+    },
+    submitExpenseReport: (expense: ExpenseReportInput) =>
+        request<ExpenseReport>("/expense-reports", { method: "POST", body: JSON.stringify(expense) }),
+    changeExpenseStatus: (reportId: number, status: Exclude<ExpenseStatus, "in_review">, rejectionReason?: string) =>
+        request<ExpenseReport>(`/expense-reports/${reportId}/status`, {
+            method: "PATCH", body: JSON.stringify({ status, rejection_reason: rejectionReason }),
+        }),
     updateUpiReference: (orderId: number, reference: string | null) =>
         request<{ upi_reference: string | null }>(`/orders/${orderId}/payments/upi-reference`, {
             method: "PATCH", body: JSON.stringify({ upi_reference: reference }),

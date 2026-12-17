@@ -86,10 +86,10 @@ Feature: Find and reopen saved orders from one place
     When an admin opens Accounting and selects All payment methods
     Then invoice 1 shows Cash 100.00, UPI 150.00, and Card 100.00 together
     And the invoice shows a total of 350.00
-    And the totals at the top show 350.00 collected with a breakdown by method
+    And the Inflow block shows 350.00 total with a breakdown by method
     When the admin filters by UPI
     Then invoice 1 still shows all three portions
-    And the filtered collection total at the top is 150.00 for UPI
+    And the Inflow total is 150.00 for UPI
 
   @accounting @accounting_date
   Scenario: Filter finalized bills and the top totals by checkout date
@@ -101,16 +101,16 @@ Feature: Find and reopen saved orders from one place
     Then the selected checkout dates still apply
 
   @accounting
-  Scenario: Apply and clear filters from the finalized bills toolbar
-    Given an admin opens Finalized bills with no filters applied
+  Scenario: Apply and clear filters from the Accounting toolbar
+    Given an admin opens Invoices and expenses with no filters applied
     Then the toolbar shows one Filters button and no open filter fields
-    When the admin opens Filters and chooses Central, UPI, and a checkout date range
+    When the admin opens Filters and chooses Central, UPI, a date range, and Invoices
     And the admin applies the filters
     Then the popup closes
-    And location, payment method, and checkout dates each appear in an outlined chip beside Filters
+    And location, payment method, date range, and record type each appear in an outlined chip beside Filters
     And each chip contains its value and its own clear button inside the outline
     When the admin removes the UPI filter using its clear button
-    Then the location and checkout dates stay applied
+    Then the location, date range, and record type stay applied
     And the collection totals include all methods for that location and those dates
 
   @accounting

@@ -43,6 +43,9 @@ from sqlalchemy.orm import Mapped, Session, joinedload, mapped_column, relations
 from typing_extensions import TypedDict
 
 from database import Base, SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN, lock_sqlite_writer
+from money import RupeeAmount as _RupeeAmount
+from money import format_rupees as _format_rupees
+from money import rupees_to_paise as _rupees_to_paise
 from restaurants import Restaurant, RestaurantMenuRepository, TableNameRow
 
 if TYPE_CHECKING:
@@ -135,26 +138,6 @@ class OrderTableTransfer(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     table_number: _PositiveInteger
-
-
-def _normalize_rupees(value: str) -> str:
-    rupees, _, paise = value.partition(".")
-    return f"{rupees.lstrip('0') or '0'}.{paise.ljust(2, '0')}"
-
-
-_RupeeAmount = Annotated[
-    str,
-    StringConstraints(strict=True, pattern=r"^[0-9]+(?:\.[0-9]{1,2})?$"),
-    AfterValidator(_normalize_rupees),
-]
-
-
-def _rupees_to_paise(amount: str) -> int:
-    return int(amount.replace(".", ""))
-
-
-def _format_rupees(paise: int) -> str:
-    return f"{paise // 100}.{paise % 100:02d}"
 
 
 class OrderCheckoutInput(BaseModel):
@@ -520,6 +503,30 @@ class _SplitPaymentRow(Base):
     order_id: Mapped[int] = mapped_column(ForeignKey("order_payments.order_id"), primary_key=True)
     method: Mapped[str] = mapped_column(primary_key=True)
     amount: Mapped[str]
+
+
+def _accounting_payments():
+    # A split payment has a parent row for settlement and one row per actual payment method.
+    has_parts = select(_SplitPaymentRow.order_id).where(
+        _SplitPaymentRow.order_id == _OrderPaymentRow.order_id
+    ).exists()
+    return union_all(
+        select(_OrderPaymentRow.order_id, cast(_OrderPaymentRow.method, String).label("method"), _OrderPaymentRow.amount)
+        .where(~has_parts),
+        select(_SplitPaymentRow.order_id, _SplitPaymentRow.method, _SplitPaymentRow.amount),
+    ).cte("accounting_payments")
+
+
+def _filter_accounting_orders(
+    query: Select, restaurant_id: int | None, checked_out_from: datetime | None, checked_out_before: datetime | None,
+) -> Select:
+    if restaurant_id is not None:
+        query = query.where(_OrderRow.restaurant_id == restaurant_id)
+    if checked_out_from is not None:
+        query = query.where(_OrderBillRow.checked_out_at >= checked_out_from)
+    if checked_out_before is not None:
+        query = query.where(_OrderBillRow.checked_out_at < checked_out_before)
+    return query
 
 
 class _UpiReferenceRow(Base):
@@ -989,15 +996,7 @@ class OrderRepository:
         checked_out_from: datetime | None = None,
         checked_out_before: datetime | None = None,
     ) -> AccountingPage:
-        # A split payment has a parent row for settlement and one row per actual payment method.
-        has_parts = select(_SplitPaymentRow.order_id).where(
-            _SplitPaymentRow.order_id == _OrderPaymentRow.order_id
-        ).exists()
-        payments = union_all(
-            select(_OrderPaymentRow.order_id, cast(_OrderPaymentRow.method, String).label("method"), _OrderPaymentRow.amount)
-            .where(~has_parts),
-            select(_SplitPaymentRow.order_id, _SplitPaymentRow.method, _SplitPaymentRow.amount),
-        ).cte("accounting_payments")
+        payments = _accounting_payments()
         latest_request_id = (
             select(func.max(_UpiReferenceRequestRow.id))
             .where(_UpiReferenceRequestRow.order_id == _OrderRow.id)
@@ -1023,15 +1022,10 @@ class OrderRepository:
             .where(_OrderRow.status == OrderStatus.CHECKED_OUT)
             .order_by(_OrderRow.created_at.desc(), _OrderRow.id.desc(), payments.c.method)
         )
-        if restaurant_id is not None:
-            query = query.where(_OrderRow.restaurant_id == restaurant_id)
+        query = _filter_accounting_orders(query, restaurant_id, checked_out_from, checked_out_before)
         if method is not None:
             matching_orders = select(payments.c.order_id).where(payments.c.method == method.value)
             query = query.where(_OrderRow.id.in_(matching_orders))
-        if checked_out_from is not None:
-            query = query.where(_OrderBillRow.checked_out_at >= checked_out_from)
-        if checked_out_before is not None:
-            query = query.where(_OrderBillRow.checked_out_at < checked_out_before)
 
         start = (page - 1) * limit
         entries = []
@@ -1061,6 +1055,30 @@ class OrderRepository:
             totals_by_method={name: _format_rupees(amount) for name, amount in totals.items()},
             total=_format_rupees(sum(totals.values())),
         )
+
+    def collection_totals_paise(
+        self,
+        restaurant_id: int | None,
+        *,
+        method: PaymentMethod | None = None,
+        checked_out_from: datetime | None = None,
+        checked_out_before: datetime | None = None,
+    ) -> dict[PaymentMethod, int]:
+        payments = _accounting_payments()
+        query = (
+            select(payments.c.method, payments.c.amount)
+            .join(_OrderRow, _OrderRow.id == payments.c.order_id)
+            .join(_OrderBillRow, _OrderBillRow.order_id == _OrderRow.id)
+            .where(_OrderRow.status == OrderStatus.CHECKED_OUT)
+        )
+        query = _filter_accounting_orders(query, restaurant_id, checked_out_from, checked_out_before)
+        if method is not None:
+            query = query.where(payments.c.method == method.value)
+        totals = dict.fromkeys(PaymentMethod, 0)
+        with Session(self._engine) as session:
+            for payment_method, amount in session.execute(query.execution_options(yield_per=256)):
+                totals[PaymentMethod(payment_method)] += _rupees_to_paise(amount)
+        return totals
 
     def get_current_table_order(self, restaurant_id: int, table_number: int) -> Order:
         if not (1 <= restaurant_id <= SQLITE_INTEGER_MAX and 1 <= table_number <= SQLITE_INTEGER_MAX):

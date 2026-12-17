@@ -6,6 +6,7 @@ import { Dashboard } from "@/pages/dashboard";
 import { Login } from "@/pages/login";
 import { MenuDetail } from "@/pages/menu-detail";
 import { Menus } from "@/pages/menus";
+import { MyExpenseReports } from "@/pages/my-expense-reports";
 import { MyRestaurants } from "@/pages/my-restaurants";
 import { NotFound } from "@/pages/not-found";
 import { Orders } from "@/pages/orders";
@@ -58,7 +59,10 @@ export const App = () => {
                         <Route path="/staff" element={<Staff />} />
                     </>
                 ) : (
-                    <Route path="/" element={<MyRestaurants />} />
+                    <>
+                        <Route path="/" element={<MyRestaurants />} />
+                        <Route path="/expenses" element={<MyExpenseReports />} />
+                    </>
                 )}
             </Route>
             <Route path="*" element={user.role === "admin" ? <NotFound /> : <Navigate to="/" replace />} />

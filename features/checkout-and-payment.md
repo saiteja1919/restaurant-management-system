@@ -32,11 +32,13 @@ Staff can enter an optional `upi_reference` while recording a UPI payment, inclu
 
 ## Accounting
 
-Admins open **Accounting** at `/orders` and see finalized bills from all locations. **Filters** opens the location, payment method, and checkout date controls. Applying the selection shows each active filter next to the button in its own outlined chip. The × inside a chip clears that filter and refreshes the list and totals. Admins can open an invoice from the report or choose **Order history** in the same page. Captains see **Orders**, with access limited to their assigned restaurants.
+Admins open **Accounting** at `/orders` to see finalized invoices and expense reports from all locations. **Filters** includes location, date range, record type, and invoice payment method. Each active filter appears in a chip with a control to clear it. Admins can open an invoice from the report or choose **Order history** on the same page. Captains see **Orders**, with access limited to their assigned restaurants.
 
-The admin-only `GET /accounting` accepts optional `restaurant_id` and a single `method` filter. The Accounting list shows one entry per invoice, with all payment amounts visible together. `page` and `limit` apply to invoices, with 50 per page by default and a maximum of 100. The API returns each payment portion of an included invoice, so a filter matches an invoice without hiding its other portions. The totals at the top cover all matching payments across pages. With a method selected, the total covers collections by that method.
+The admin-only `GET /accounting` accepts optional `restaurant_id` and a single `method` filter. The Accounting list shows one entry per invoice, with all payment amounts visible together. `page` and `limit` apply to invoices, with 50 per page by default and a maximum of 100. A payment method filter matches invoices containing that method and shows each matched invoice's full payment breakdown.
 
-**Checkout from** and **Checkout to** include the selected dates in the browser's local time. Either end can be left blank. The API accepts `checked_out_from` as an inclusive timestamp and `checked_out_before` as an exclusive timestamp, both with a time zone. The date range applies to the invoice list and the totals across all matching pages. Clear both dates to include older bills with no recorded checkout time.
+**Date from** and **Date to** include the selected dates in the browser's local time. Either end can be left blank. The invoice API accepts `checked_out_from` as an inclusive timestamp and `checked_out_before` as an exclusive timestamp, both with a time zone. Clear both dates to include older bills with no recorded checkout time.
+
+The Inflow, Outflow, and Net blocks use the selected location and dates across all records. Record type narrows the list. Payment method filters invoice inflow and invoice rows. Expense amounts enter Outflow when reimbursement is recorded. See [expense reports](expenses.md).
 
 With all payment methods selected, Accounting also shows bills awaiting payment and bills settled at checkout with zero due. Invoices are sorted by order creation and display the existing checkout time when known.
 
