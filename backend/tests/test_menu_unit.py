@@ -12,15 +12,18 @@ from orders import OrderConflict, OrderStatus, _OrderBillRow, _OrderItemRow, _Or
 from restaurants import RestaurantMenuRepository
 
 
+ACTIVE_MENU = menus._MenuRow(is_archived=False)
+
+
 @pytest.fixture
 def menu_repository(monkeypatch):
     session = MagicMock(spec=menus.Session)
     session.__enter__.return_value = session
-    session.get.return_value = sentinel.menu
+    session.get.return_value = ACTIVE_MENU
     monkeypatch.setattr(menus, "Session", Mock(return_value=session))
 
     restaurants = Mock(spec=RestaurantMenuRepository)
-    restaurants.get_restaurant.return_value = sentinel.restaurant
+    restaurants.lock_restaurant.return_value = sentinel.restaurant
     repository = menus.MenuRepository(Mock(spec=Engine), restaurants)
     return repository, session, restaurants
 
@@ -54,7 +57,7 @@ def test_assignment_saves_the_requested_restaurant_and_menu_pair(menu_repository
 
     repository.assign_menu_to_restaurant(10, 42)
 
-    restaurants.get_restaurant.assert_called_once_with(10)
+    restaurants.lock_restaurant.assert_called_once_with(session, 10)
     row = session.add.call_args.args[0]
     assert (row.restaurant_id, row.menu_id) == (10, 42)
     session.commit.assert_called_once_with()
@@ -63,14 +66,14 @@ def test_assignment_saves_the_requested_restaurant_and_menu_pair(menu_repository
 @pytest.mark.parametrize(
     "restaurant,menu,message",
     [
-        (None, sentinel.menu, "Restaurant not found"),
+        (None, ACTIVE_MENU, "Restaurant not found"),
         (sentinel.restaurant, None, "Menu not found"),
     ],
     ids=["missing-restaurant", "missing-menu"],
 )
 def test_assignment_rejects_an_unknown_resource(menu_repository, restaurant, menu, message):
     repository, session, restaurants = menu_repository
-    restaurants.get_restaurant.return_value = restaurant
+    restaurants.lock_restaurant.return_value = restaurant
     session.get.return_value = menu
 
     with pytest.raises(menus.MenuResourceNotFound, match=message):
@@ -82,7 +85,7 @@ def test_assignment_rejects_an_unknown_resource(menu_repository, restaurant, men
 def test_assignment_accepts_a_duplicate_write_when_the_pair_exists(menu_repository):
     repository, session, _ = menu_repository
     session.commit.side_effect = IntegrityError(None, None, ValueError("Duplicate pair"))
-    session.get.side_effect = [sentinel.menu, sentinel.assignment]
+    session.get.side_effect = [ACTIVE_MENU, sentinel.assignment]
 
     repository.assign_menu_to_restaurant(10, 42)
 
@@ -94,7 +97,7 @@ def test_assignment_propagates_a_failed_write_when_the_pair_is_missing(menu_repo
     repository, session, _ = menu_repository
     failure = IntegrityError(None, None, ValueError("Assignment write rejected"))
     session.commit.side_effect = failure
-    session.get.side_effect = [sentinel.menu, None]
+    session.get.side_effect = [ACTIVE_MENU, None]
 
     with pytest.raises(IntegrityError) as exc_info:
         repository.assign_menu_to_restaurant(10, 42)

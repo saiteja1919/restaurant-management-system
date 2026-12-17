@@ -6,6 +6,37 @@ from pytest_bdd import given, parsers, scenarios, then, when
 scenarios("menu_assignment.feature", "menu_items.feature")
 
 
+def test_admin_can_rename_and_delete_a_shared_menu_without_losing_order_items(client):
+    menu = client.post("/menus", json={"name": "Lunch", "brand": "Riverside"}).json()
+    menu_id = menu["id"]
+    locations = [
+        client.post("/restaurants", json={"name": name, "location": name, "table_count": 0}).json()["id"]
+        for name in ("Central", "Market")
+    ]
+    for restaurant_id in locations:
+        assert post_assignment(client, restaurant_id, menu_id).status_code == 204
+    item = client.post(f"/menus/{menu_id}/items", json={"name": "Soup", "category": "Lunch", "prices": {"Bowl": "50.00"}}).json()
+    item_id = item["id"]
+    order = client.post(f"/restaurants/{locations[0]}/orders", json={"items": [{"menu_item_id": item_id, "portion": "Bowl", "quantity": 1}]}).json()
+
+    assert client.patch(f"/menus/{menu_id}", json={"name": "  "}).status_code == 422
+    renamed = {**menu, "name": "Daily specials"}
+    assert client.patch(f"/menus/{menu_id}", json={"name": "  Daily specials  "}).json() == renamed
+    assert client.delete(f"/menus/{menu_id}").status_code == 409
+    for restaurant_id in locations:
+        assert get_assigned_menus(client, restaurant_id) == [renamed]
+
+    order_id = order["id"]
+    assert client.post(f"/orders/{order_id}/abandon", json={"reason": "Customer left"}).status_code == 204
+    assert client.delete(f"/menus/{menu_id}").status_code == 204
+    assert client.get("/menus").json() == []
+    assert client.get(f"/menus/{menu_id}").status_code == 404
+    assert client.patch(f"/menu-items/{item_id}", json={"is_discontinued": False}).status_code == 404
+    for restaurant_id in locations:
+        assert get_assigned_menus(client, restaurant_id) == []
+    assert client.get(f"/orders/{order_id}").json()["items"][0]["menu_item_id"] == item_id
+
+
 @pytest.fixture
 def restaurant_ids():
     return {}

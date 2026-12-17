@@ -14,6 +14,7 @@ interface FormModalProps {
     title: string;
     description?: string;
     submitLabel: string;
+    isDestructive?: boolean;
     isSubmitting?: boolean;
     isSubmitDisabled?: boolean;
     error?: string;
@@ -30,6 +31,7 @@ export const FormModal = ({
     title,
     description,
     submitLabel,
+    isDestructive,
     isSubmitting,
     isSubmitDisabled,
     error,
@@ -67,7 +69,14 @@ export const FormModal = ({
                             <Button type="button" color="secondary" size="lg" onClick={() => onOpenChange(false)} isDisabled={isSubmitting}>
                                 Cancel
                             </Button>
-                            <Button type="submit" size="lg" isLoading={isSubmitting} showTextWhileLoading isDisabled={isSubmitDisabled}>
+                            <Button
+                                type="submit"
+                                size="lg"
+                                color={isDestructive ? "primary-destructive" : "primary"}
+                                isLoading={isSubmitting}
+                                showTextWhileLoading
+                                isDisabled={isSubmitDisabled}
+                            >
                                 {submitLabel}
                             </Button>
                         </div>

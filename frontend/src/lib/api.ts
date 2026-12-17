@@ -343,6 +343,8 @@ export const api = {
 
     listMenus: () => request<Menu[]>("/menus"),
     createMenu: (input: MenuInput) => request<Menu>("/menus", { method: "POST", body: JSON.stringify(input) }),
+    renameMenu: (menuId: number, name: string) => request<Menu>(`/menus/${menuId}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+    deleteMenu: (menuId: number) => request<void>(`/menus/${menuId}`, { method: "DELETE" }),
     listRestaurantMenus: (restaurantId: number) => request<Menu[]>(`/restaurants/${restaurantId}/menus`),
     /** Every item sold at the restaurant, from all its menus, as the restaurant sells it. Admins can include discontinued items. */
     listRestaurantMenuItems: (restaurantId: number, includeDiscontinued = false) =>

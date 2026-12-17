@@ -30,8 +30,11 @@ from orders import (
 from restaurants import RestaurantMenuRepository
 
 
-class MenuInput(BaseModel):
+class MenuNameInput(BaseModel):
     name: str = Field(pattern=r"\S")
+
+
+class MenuInput(MenuNameInput):
     brand: str | None = None
 
 
@@ -263,6 +266,7 @@ class _MenuRow(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str]
     brand: Mapped[str | None]
+    is_archived: Mapped[bool] = mapped_column(server_default=false())
 
 
 class _RestaurantMenuRow(Base):
@@ -409,6 +413,12 @@ def _snapshot(item: _MenuItemRow) -> tuple[dict[str, object], dict[str, int]]:
     return {field: getattr(item, field) for field in CUSTOMIZABLE_FIELDS}, dict(item.prices)
 
 
+def migrate_archived_menus(engine: Engine) -> None:
+    with engine.begin() as connection:
+        if all(column["name"] != "is_archived" for column in inspect(connection).get_columns("menus")):
+            connection.exec_driver_sql("ALTER TABLE menus ADD COLUMN is_archived BOOLEAN NOT NULL DEFAULT FALSE")
+
+
 def migrate_menu_items(engine: Engine) -> None:
     if engine.dialect.name != "sqlite":
         return
@@ -451,22 +461,46 @@ class MenuRepository:
             session.flush()
             return Menu.model_validate(row)
 
+    def rename_menu(self, menu_id: int, name: str) -> Menu:
+        with Session(self._engine) as session, session.begin():
+            lock_sqlite_writer(session)
+            menu = self._require_menu(session, menu_id, for_update=True)
+            menu.name = name.strip()
+            return Menu.model_validate(menu)
+
+    def delete_menu(self, menu_id: int) -> None:
+        with Session(self._engine) as session, session.begin():
+            lock_sqlite_writer(session)
+            menu = self._require_menu(session, menu_id, for_update=True)
+            # Orders lock these same items before saving new lines.
+            items = list(session.scalars(
+                select(_MenuItemRow)
+                .where(_MenuItemRow.menu_id == menu_id)
+                .order_by(_MenuItemRow.id)
+                .with_for_update()
+            ))
+            reject_active_menu_item_changes(session, {item.id: item.name for item in items})
+            for item in items:
+                item.is_discontinued = True
+            session.execute(delete(_RestaurantMenuRow).where(_RestaurantMenuRow.menu_id == menu_id))
+            menu.is_archived = True
+
     def _require_restaurant(self, restaurant_id: int) -> None:
         if self._restaurants.get_restaurant(restaurant_id) is None:
             raise MenuResourceNotFound("Restaurant not found")
 
     @staticmethod
-    def _require_menu(session: Session, menu_id: int) -> _MenuRow:
+    def _require_menu(session: Session, menu_id: int, *, for_update: bool = False) -> _MenuRow:
         if not SQLITE_INTEGER_MIN <= menu_id <= SQLITE_INTEGER_MAX:
             raise MenuResourceNotFound("Menu not found")
-        menu = session.get(_MenuRow, menu_id)
-        if menu is None:
+        menu = session.get(_MenuRow, menu_id, with_for_update=for_update)
+        if menu is None or menu.is_archived:
             raise MenuResourceNotFound("Menu not found")
         return menu
 
     def list_menus(self) -> list[Menu]:
         with Session(self._engine) as session:
-            rows = session.scalars(select(_MenuRow).order_by(_MenuRow.id))
+            rows = session.scalars(select(_MenuRow).where(_MenuRow.is_archived.is_(False)).order_by(_MenuRow.id))
             return [Menu.model_validate(row) for row in rows]
 
     def is_served_at_any(self, menu_id: int, restaurant_ids: Iterable[int]) -> bool:
@@ -480,9 +514,11 @@ class MenuRepository:
             return session.scalars(query).first() is not None
 
     def assign_menu_to_restaurant(self, restaurant_id: int, menu_id: int) -> None:
-        self._require_restaurant(restaurant_id)
         with Session(self._engine) as session:
-            self._require_menu(session, menu_id)
+            lock_sqlite_writer(session)
+            if self._restaurants.lock_restaurant(session, restaurant_id) is None:
+                raise MenuResourceNotFound("Restaurant not found")
+            self._require_menu(session, menu_id, for_update=True)
             # Items taken off the default menu are not sold at a restaurant that gets the menu later.
             off_default = list(
                 session.scalars(
@@ -556,7 +592,7 @@ class MenuRepository:
         """Add an item to a menu. With `only_at`, the other restaurants serving the menu get it as discontinued."""
         with Session(self._engine) as session, session.begin():
             lock_sqlite_writer(session)
-            self._require_menu(session, menu_id)
+            self._require_menu(session, menu_id, for_update=True)
             row = _MenuItemRow(menu_id=menu_id, **item.model_dump(exclude={"only_at", "restaurant_prices"}))
             session.add(row)
             session.flush()
@@ -859,7 +895,7 @@ class MenuRepository:
         """
         with Session(self._engine) as session, session.begin():
             lock_sqlite_writer(session)
-            self._require_menu(session, menu_id)
+            self._require_menu(session, menu_id, for_update=True)
             serving = set(
                 session.scalars(select(_RestaurantMenuRow.restaurant_id).where(_RestaurantMenuRow.menu_id == menu_id))
             )
@@ -1022,15 +1058,17 @@ class MenuRepository:
             raise MenuResourceNotFound("Menu item not found")
         with Session(self._engine) as session, session.begin():
             lock_sqlite_writer(session)
-            row = session.get(_MenuItemRow, item_id, with_for_update=True)
-            if row is None:
-                raise MenuResourceNotFound("Menu item not found")
-
             changes = dict(changes)
             restaurant_prices = changes.pop("restaurant_prices", None)
             menu_id = changes.get("menu_id")
             if menu_id is not None:
-                self._require_menu(session, menu_id)
+                # Take the target menu lock before the item lock, as deletion does.
+                self._require_menu(session, menu_id, for_update=True)
+            row = session.get(_MenuItemRow, item_id, with_for_update=True)
+            if row is None:
+                raise MenuResourceNotFound("Menu item not found")
+            if row.menu_id is not None and row.menu_id != menu_id:
+                self._require_menu(session, row.menu_id)
             # Taking an item off the default menu, or back on, changes nothing a restaurant sells.
             if any(getattr(row, field) != value for field, value in changes.items() if field != "in_default"):
                 reject_active_menu_item_changes(session, {item_id: row.name})

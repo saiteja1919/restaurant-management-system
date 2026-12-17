@@ -26,6 +26,7 @@ from images import ImageUploadSignature, image_upload_signature
 from menus import (
     Menu,
     MenuInput,
+    MenuNameInput,
     MenuItem,
     MenuItemBatch,
     MenuItemBatchRejected,
@@ -43,6 +44,7 @@ from menus import (
     RestaurantsItemInput,
     RestaurantsItemStatusInput,
     NewMenuItem,
+    migrate_archived_menus,
     migrate_menu_items,
 )
 from orders import (
@@ -120,6 +122,7 @@ async def lifespan(
         Base.metadata.create_all(engine)
         migrate_checkout_attribution(engine)
         migrate_abandonment_attribution(engine)
+        migrate_archived_menus(engine)
         migrate_menu_items(engine)
         migrate_promo_codes(engine)
         restaurants = RestaurantMenuRepository(engine)
@@ -311,6 +314,16 @@ def create_menu(menu: MenuInput, repository: Menus) -> Menu:
 @admin.get("/menus")
 def list_menus(repository: Menus) -> list[Menu]:
     return repository.list_menus()
+
+
+@admin.patch("/menus/{menu_id}")
+def rename_menu(menu_id: int, menu: MenuNameInput, repository: Menus) -> Menu:
+    return repository.rename_menu(menu_id, menu.name)
+
+
+@admin.delete("/menus/{menu_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_menu(menu_id: int, repository: Menus) -> None:
+    repository.delete_menu(menu_id)
 
 
 async def _decode_json_pairs(request: Request) -> object:
