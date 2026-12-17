@@ -18,6 +18,7 @@ Takeaway and dine-in ordering, checkout, and payment recording are available in 
 | [Order history](features/orders.md#orders-view) | Backend and frontend list accessible orders across locations, with type and status filters and links to saved orders. Dine-in and takeaway orders share a per-location invoice sequence. |
 | [Checkout](features/checkout-and-payment.md#bill-finalization-for-takeaway-and-dine-in) | Checkout locks the bill and records the time and staff member. Admins can see who checked out the order. Zero-balance bills settle automatically. |
 | [Payment recording](features/checkout-and-payment.md#payment-recording-for-takeaway-and-dine-in) | Staff can record the full balance against one, two, or three of card, UPI, and cash. Receipts show the amount recorded for each method. |
+| [Accounting](features/checkout-and-payment.md#accounting) | Admins can see every payment portion on each invoice, filter by location, payment method, and checkout date, view collection totals for the filters, and review missing UPI references. Captains can correct a saved reference or submit a missing one from the receipt. |
 | [Promo codes](features/promo-codes.md) | Admins create global or restaurant-specific codes from the dashboard or scoped codes from a restaurant detail page. Flat discounts have an optional minimum bill, and percentage discounts have a minimum and cap. Staff can select one code from a dropdown with descriptions and conditions. The bill flags a selected code as inactive when the subtotal falls below its minimum. |
 | [Meal subscriptions](features/subscriptions.md) | Planned. Monthly billing and payment. |
 | [Expenses](features/expenses.md) | Planned. Can be developed independently of checkout. |
@@ -30,8 +31,8 @@ Restaurants keep a menu assigned while an active order or unpaid bill at that lo
 
 These capabilities are implemented on the source branch and await integration with the current orders API and frontend.
 
-- **Admin accounting dashboard and reporting API** with payment history, filters for restaurant, payment method, and date, and totals.
-- **Billing audit and receipt details** including reusable customer records, item name snapshots, who opened each order, quantity changes with staff and timestamps, who recorded each payment and when, and optional UPI references.
+- **Accounting sort** pending the decision on checkout time versus a separate payment timestamp.
+- **Billing audit and receipt details** including reusable customer records, item name snapshots, who opened each order, and who recorded each payment.
 
 ## Users
 

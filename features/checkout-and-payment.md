@@ -28,6 +28,25 @@ Staff can split the full amount across at least two of card, UPI, and cash in on
 
 Both order lists and the billing read return `checked_out_at` for accessible orders. Admins also receive `checked_out_by`, the name of the user who finalized the bill, when known. Captain responses omit that field, and neither role receives the stored user ID. The Orders list, bill view, and receipt display the billing time when available.
 
+Staff can enter an optional `upi_reference` while recording a UPI payment, including the UPI portion of a split payment. References are trimmed and limited to 100 characters. A reference is included in payment and billing responses when present. Resubmitting a payment with the same method and amount, or the same split allocation, returns the saved reference.
+
+## Accounting
+
+Admins open **Accounting** at `/orders` and see finalized bills from all locations. **Filters** opens the location, payment method, and checkout date controls. Applying the selection shows each active filter next to the button in its own outlined chip. The × inside a chip clears that filter and refreshes the list and totals. Admins can open an invoice from the report or choose **Order history** in the same page. Captains see **Orders**, with access limited to their assigned restaurants.
+
+The admin-only `GET /accounting` accepts optional `restaurant_id` and a single `method` filter. The Accounting list shows one entry per invoice, with all payment amounts visible together. `page` and `limit` apply to invoices, with 50 per page by default and a maximum of 100. The API returns each payment portion of an included invoice, so a filter matches an invoice without hiding its other portions. The totals at the top cover all matching payments across pages. With a method selected, the total covers collections by that method.
+
+**Checkout from** and **Checkout to** include the selected dates in the browser's local time. Either end can be left blank. The API accepts `checked_out_from` as an inclusive timestamp and `checked_out_before` as an exclusive timestamp, both with a time zone. The date range applies to the invoice list and the totals across all matching pages. Clear both dates to include older bills with no recorded checkout time.
+
+With all payment methods selected, Accounting also shows bills awaiting payment and bills settled at checkout with zero due. Invoices are sorted by order creation and display the existing checkout time when known.
+
+Captains can correct an existing UPI reference on a settled receipt at an assigned restaurant. Admins can add, correct, or clear a reference. `PATCH /orders/{order_id}/payments/upi-reference` accepts a nonblank `upi_reference`, or `null` for an admin clearing it. A correction records the signed-in user and UTC edit time. An invoice without a recorded UPI payment returns `409`.
+
+When a reference was left blank, a captain submits it for review from the receipt with `POST /orders/{order_id}/payments/upi-reference-requests`. Admins see pending requests in Accounting and decide them with `PATCH /orders/{order_id}/payments/upi-reference-requests/{request_id}`. Approval saves the reference, and rejection lets staff submit a corrected request. The payment amount, method, and settlement remain the same throughout.
+
+See the [accounting scenarios](../backend/tests/accounting.feature).
+
 ## Deferred decisions
 
 - Taxes and service charges.
+- Whether to sort by checkout time or record a separate payment timestamp for sorting.

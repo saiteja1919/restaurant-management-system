@@ -12,7 +12,7 @@ import { BrandMark } from "./brand-mark";
 
 const ADMIN_NAV: NavItemType[] = [
     { label: "Dashboard", href: "/", icon: HomeLine },
-    { label: "Orders", href: "/orders", icon: Receipt },
+    { label: "Accounting", href: "/orders", icon: Receipt },
     { label: "Restaurants", href: "/restaurants", icon: Building02 },
     { label: "Menus", href: "/menus", icon: BookOpen01 },
     { label: "Staff", href: "/staff", icon: Users01 },

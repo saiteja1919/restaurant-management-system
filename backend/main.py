@@ -1,13 +1,14 @@
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel
 
 from auth import (
     TOKEN_LIFETIME,
@@ -43,6 +44,7 @@ from menus import (
     migrate_menu_items,
 )
 from orders import (
+    AccountingPage,
     BillAmounts,
     BillPromoUpdate,
     InvalidCheckout,
@@ -65,6 +67,7 @@ from orders import (
     OrderPage,
     OrderPayment,
     OrderPaymentInput,
+    PaymentMethod,
     SplitPaymentInput,
     OrderRepository,
     OrderResourceNotFound,
@@ -74,6 +77,10 @@ from orders import (
     PromoCodeInput,
     PromoCodeSuggestion,
     TableOrderSummary,
+    UpiReferenceDecision,
+    UpiReferenceRequest,
+    UpiReferenceSubmission,
+    UpiReferenceUpdate,
     migrate_checkout_attribution,
     migrate_abandonment_attribution,
     migrate_order_invoice_numbers,
@@ -668,14 +675,61 @@ def set_bill_promo(order_id: int, promo: BillPromoUpdate, repository: Orders) ->
     return repository.set_bill_promo(order_id, promo.code)
 
 
-@app.post("/orders/{order_id}/payment", dependencies=[Depends(require_order_access)])
+@app.post("/orders/{order_id}/payment", dependencies=[Depends(require_order_access)], response_model_exclude_none=True)
 def record_payment(order_id: int, payment: OrderPaymentInput, repository: Orders) -> OrderPayment:
     return repository.record_payment(order_id, payment)
 
 
-@app.post("/orders/{order_id}/payments", dependencies=[Depends(require_order_access)])
+@app.post("/orders/{order_id}/payments", dependencies=[Depends(require_order_access)], response_model_exclude_none=True)
 def record_split_payment(order_id: int, payment: SplitPaymentInput, repository: Orders) -> list[OrderPaymentInput]:
     return repository.record_split_payment(order_id, payment)
+
+
+@admin.get("/accounting")
+def list_accounting(
+    repository: Orders,
+    restaurant_id: Annotated[int | None, Query(ge=1, le=SQLITE_INTEGER_MAX)] = None,
+    method: PaymentMethod | None = None,
+    checked_out_from: AwareDatetime | None = None,
+    checked_out_before: AwareDatetime | None = None,
+    page: Annotated[int, Query(ge=1, le=SQLITE_INTEGER_MAX // 100)] = 1,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> AccountingPage:
+    try:
+        start = checked_out_from.astimezone(UTC) if checked_out_from is not None else None
+        end = checked_out_before.astimezone(UTC) if checked_out_before is not None else None
+    except OverflowError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Checkout date is outside the supported range") from error
+    if start is not None and end is not None and start >= end:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Checkout start must be before the end of the range")
+    return repository.list_accounting(restaurant_id, method, page, limit, checked_out_from=start, checked_out_before=end)
+
+
+@app.patch("/orders/{order_id}/payments/upi-reference", dependencies=[Depends(require_order_access)])
+def update_upi_reference(
+    order_id: int, update: UpiReferenceUpdate, repository: Orders, user: CurrentUser
+) -> UpiReferenceUpdate:
+    return repository.update_upi_reference(
+        order_id, update.upi_reference, user_id=user.id, is_admin=user.role == Role.ADMIN,
+    )
+
+
+@app.post(
+    "/orders/{order_id}/payments/upi-reference-requests",
+    dependencies=[Depends(require_order_access)],
+    status_code=status.HTTP_201_CREATED,
+)
+def submit_upi_reference(
+    order_id: int, submission: UpiReferenceSubmission, repository: Orders, user: CurrentUser
+) -> UpiReferenceRequest:
+    return repository.submit_upi_reference(order_id, submission.upi_reference, user_id=user.id)
+
+
+@admin.patch("/orders/{order_id}/payments/upi-reference-requests/{request_id}")
+def review_upi_reference(
+    order_id: int, request_id: int, decision: UpiReferenceDecision, repository: Orders, user: CurrentUser
+) -> UpiReferenceRequest:
+    return repository.review_upi_reference(order_id, request_id, decision, user_id=user.id)
 
 
 app.include_router(admin)

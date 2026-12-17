@@ -3,12 +3,14 @@ import { Link, useSearchParams } from "react-router";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
 import { NativeSelect } from "@/components/base/select/select-native";
+import { AccountingReport } from "@/components/billing/accounting-report";
 import { CheckoutDetails } from "@/components/billing/checkout-details";
 import { ErrorBanner } from "@/components/feedback/error-banner";
 import { PageHeader } from "@/components/layout/page-header";
 import { api, type OrderListEntry, type OrderStatusFilter, type OrderType } from "@/lib/api";
 import { orderEditorPath } from "@/lib/order-links";
 import { useAsync } from "@/lib/use-async";
+import { useAuth } from "@/providers/auth-provider";
 
 const filters = [
     { label: "All orders", value: undefined },
@@ -107,6 +109,7 @@ const OrdersList = ({ restaurantId, locationLabels, orderType, orderStatus, page
 
 export const Orders = () => {
     const [params, setParams] = useSearchParams();
+    const isAdmin = useAuth().user?.role === "admin";
     const restaurants = useAsync(api.listRestaurants);
     const locations = restaurants.data ?? [];
     const locationLabels = new Map(locations.map((r) => [r.id, `${r.name} · ${r.location}`]));
@@ -116,9 +119,11 @@ export const Orders = () => {
     const orderStatus = parseOrderStatus(params.get("status"));
     const requestedPage = Number(params.get("page"));
     const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+    const showReport = isAdmin && params.get("view") !== "history" && !orderType && !orderStatus;
 
     const listParams = (restaurantId: string, type: OrderType | undefined, status: OrderStatusFilter | undefined, page = 1) => {
         const next = new URLSearchParams();
+        if (isAdmin) next.set("view", "history");
         if (restaurantId) next.set("restaurant", restaurantId);
         if (type) next.set("type", type);
         if (status) next.set("status", status);
@@ -126,10 +131,13 @@ export const Orders = () => {
         return next;
     };
     const currentQuery = listParams(selectedLocation, orderType, orderStatus, page).toString();
+    const openReport = () => {
+        if (!showReport) setParams(selectedLocation ? { restaurant: selectedLocation } : {});
+    };
 
     return (
         <>
-            <PageHeader title="Orders" />
+            <PageHeader title={isAdmin ? "Accounting" : "Orders"} />
             {restaurants.error && <ErrorBanner error={restaurants.error} onRetry={restaurants.reload} />}
             {!restaurants.error && !locations.length && (
                 <p role="status" className="text-sm text-tertiary">
@@ -138,50 +146,66 @@ export const Orders = () => {
             )}
             {!!locations.length && !restaurants.error && (
                 <>
-                    <div className="mb-6 flex flex-wrap items-end gap-4">
-                        <NativeSelect
-                            label="Restaurant location"
-                            className="max-w-xs"
-                            size="sm"
-                            value={selectedLocation}
-                            options={[
-                                { label: "All locations", value: "" },
-                                ...Array.from(locationLabels, ([id, label]) => ({ label, value: String(id) })),
-                            ]}
-                            onChange={(event) => setParams(listParams(event.currentTarget.value, orderType, orderStatus))}
-                        />
-                        <NativeSelect
-                            label="Status"
-                            className="max-w-48"
-                            size="sm"
-                            value={orderStatus ?? ""}
-                            options={[...statusOptions]}
-                            onChange={(event) => setParams(listParams(selectedLocation, orderType, parseOrderStatus(event.currentTarget.value)))}
-                        />
-                        <div className="flex flex-wrap gap-2" role="group" aria-label="Order type">
-                            {filters.map(({ label, value }) => (
-                                <Button
-                                    key={label}
-                                    size="sm"
-                                    color={value === orderType ? "primary" : "secondary"}
-                                    aria-pressed={value === orderType}
-                                    onClick={() => setParams(listParams(selectedLocation, value, orderStatus))}
-                                >
-                                    {label}
-                                </Button>
-                            ))}
+                    {isAdmin && (
+                        <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="View">
+                            <Button size="sm" color={showReport ? "primary" : "secondary"} aria-pressed={showReport} onClick={openReport}>
+                                Finalized bills
+                            </Button>
+                            <Button size="sm" color={showReport ? "secondary" : "primary"} aria-pressed={!showReport} onClick={() => setParams(listParams(selectedLocation, undefined, undefined))}>
+                                Order history
+                            </Button>
                         </div>
-                    </div>
-                    <OrdersList
-                        key={`${selectedLocation}/${orderType}/${orderStatus}/${page}`}
-                        restaurantId={restaurant?.id}
-                        locationLabels={locationLabels}
-                        orderType={orderType}
-                        orderStatus={orderStatus}
-                        page={page}
-                        ordersHref={currentQuery ? `/orders?${currentQuery}` : "/orders"}
-                        changePage={(nextPage) => setParams(listParams(selectedLocation, orderType, orderStatus, nextPage))}
-                    />
+                    )}
+                    {showReport ? (
+                        <AccountingReport restaurantId={restaurant?.id} locationLabels={locationLabels} />
+                    ) : (
+                        <>
+                            <div className="mb-6 flex flex-wrap items-end gap-4">
+                                <NativeSelect
+                                    label="Restaurant location"
+                                    className="max-w-xs"
+                                    size="sm"
+                                    value={selectedLocation}
+                                    options={[
+                                        { label: "All locations", value: "" },
+                                        ...Array.from(locationLabels, ([id, label]) => ({ label, value: String(id) })),
+                                    ]}
+                                    onChange={(event) => setParams(listParams(event.currentTarget.value, orderType, orderStatus))}
+                                />
+                                <NativeSelect
+                                    label="Status"
+                                    className="max-w-48"
+                                    size="sm"
+                                    value={orderStatus ?? ""}
+                                    options={[...statusOptions]}
+                                    onChange={(event) => setParams(listParams(selectedLocation, orderType, parseOrderStatus(event.currentTarget.value)))}
+                                />
+                                <div className="flex flex-wrap gap-2" role="group" aria-label="Order type">
+                                    {filters.map(({ label, value }) => (
+                                        <Button
+                                            key={label}
+                                            size="sm"
+                                            color={value === orderType ? "primary" : "secondary"}
+                                            aria-pressed={value === orderType}
+                                            onClick={() => setParams(listParams(selectedLocation, value, orderStatus))}
+                                        >
+                                            {label}
+                                        </Button>
+                                    ))}
+                                </div>
+                            </div>
+                            <OrdersList
+                                key={`${selectedLocation}/${orderType}/${orderStatus}/${page}`}
+                                restaurantId={restaurant?.id}
+                                locationLabels={locationLabels}
+                                orderType={orderType}
+                                orderStatus={orderStatus}
+                                page={page}
+                                ordersHref={currentQuery ? `/orders?${currentQuery}` : "/orders"}
+                                changePage={(nextPage) => setParams(listParams(selectedLocation, orderType, orderStatus, nextPage))}
+                            />
+                        </>
+                    )}
                 </>
             )}
         </>

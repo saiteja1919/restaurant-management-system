@@ -11,6 +11,7 @@ import { CheckoutDetails } from "@/components/billing/checkout-details";
 import { PaymentModal } from "@/components/billing/payment-modal";
 import { PromoCodePicker } from "@/components/billing/promo-code-picker";
 import { RemoveItemModal } from "@/components/billing/remove-item-modal";
+import { UpiReference } from "@/components/billing/upi-reference";
 import { ErrorBanner, InlineError } from "@/components/feedback/error-banner";
 import { FormModal } from "@/components/feedback/form-modal";
 import { PageHeader } from "@/components/layout/page-header";
@@ -40,7 +41,7 @@ const paymentLabels = { card: "Card", upi: "UPI", cash: "Cash" };
 const invoiceLabel = (order: Order, layout?: TableLayout) =>
     `${order.table_number === null ? "Takeaway" : tableLabel(order.table_number, layout)} · Invoice #${order.invoice_number}`;
 
-const Receipt = ({ order, items, bill, itemName, label, backHref, backLabel }: {
+const Receipt = ({ order, items, bill, itemName, label, backHref, backLabel, onUpdate }: {
     order: Order;
     items: OrderItemSummary[];
     bill: OrderBilling;
@@ -48,6 +49,7 @@ const Receipt = ({ order, items, bill, itemName, label, backHref, backLabel }: {
     label: string;
     backHref: string;
     backLabel: string;
+    onUpdate: () => Promise<void>;
 }) => (
     <div className="mx-auto flex max-w-md flex-col gap-5 rounded-2xl bg-primary p-6 shadow-xs ring-1 ring-secondary">
         <div className="flex flex-col items-center gap-2 text-center">
@@ -69,6 +71,12 @@ const Receipt = ({ order, items, bill, itemName, label, backHref, backLabel }: {
             ))}
         </ul>
         <BillTotals bill={bill} />
+        {bill.payments.filter((payment) => payment.method === "upi").map((payment) => (
+            <UpiReference
+                key={order.id} orderId={order.id} invoiceNumber={order.invoice_number}
+                reference={payment.upi_reference} review={bill.upi_reference_request} onChange={onUpdate}
+            />
+        ))}
         <Button size="lg" href={backHref}>
             {backLabel}
         </Button>
@@ -489,7 +497,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
 
     if (order && bill?.settled) {
         if (table !== undefined && !tableLayout.data && tableLayout.isLoading) return <p role="status">Loading receipt…</p>;
-        return <Receipt order={order} items={orderItems} bill={bill} itemName={itemName} label={invoiceLabel(order, tableLayout.data)} backHref={returnHref} backLabel={backLabel} />;
+        return <Receipt order={order} items={orderItems} bill={bill} itemName={itemName} label={invoiceLabel(order, tableLayout.data)} backHref={returnHref} backLabel={backLabel} onUpdate={active.reload} />;
     }
 
     const error = restaurant.error ?? menu.error ?? active.error ?? tableLayout.error;

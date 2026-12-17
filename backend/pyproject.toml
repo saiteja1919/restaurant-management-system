@@ -5,6 +5,10 @@ test = [{ include-group = "app" }, "httpx2", "pytest", "pytest-bdd"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 markers = [
+    "accounting: Accounting reports and UPI references",
+    "accounting_date: Checkout date filters and filtered accounting totals",
+    "accounting_split: Split invoices and payment method filters",
+    "accounting_reference: UPI reference corrections and approval",
     "quick_launch: Local development terminal launcher",
     "restaurant_setup: Restaurant registration and lookup scenarios",
     "menu_assignment: Menu creation and restaurant assignment scenarios",

@@ -3,7 +3,7 @@ import { BankNote01, CreditCard01, QrCode01, Wallet02 } from "@untitledui/icons"
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { FormModal } from "@/components/feedback/form-modal";
-import { ApiError, type OrderBilling, type PaymentMethod, api } from "@/lib/api";
+import { ApiError, type OrderBilling, type PaymentInput, type PaymentMethod, api } from "@/lib/api";
 import { formatRupees, toPaise } from "@/lib/format";
 
 const methods = [
@@ -24,6 +24,7 @@ export const PaymentModal = ({ bill, orderLabel, onClose, onPaid, onConflict }: 
     const [method, setMethod] = useState<PaymentMethod>();
     const [split, setSplit] = useState(false);
     const [amounts, setAmounts] = useState<Record<PaymentMethod, string>>({ card: "", upi: "", cash: "" });
+    const [reference, setReference] = useState("");
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [error, setError] = useState<string>();
     const amount = formatRupees(bill.amount_due);
@@ -31,14 +32,16 @@ export const PaymentModal = ({ bill, orderLabel, onClose, onPaid, onConflict }: 
     const validSplit = entries.length >= 2 && entries.every((entry) => /^\d+(?:\.\d{1,2})?$/.test(entry.amount) && toPaise(entry.amount) > 0)
         && entries.reduce((sum, entry) => sum + toPaise(entry.amount), 0) === toPaise(bill.amount_due);
     const canSubmit = (split ? validSplit : !!method) && bill.status === "checked_out" && !bill.settled;
+    const withReference = (payment: PaymentInput): PaymentInput =>
+        payment.method === "upi" && reference.trim() ? { ...payment, upi_reference: reference.trim() } : payment;
 
     const submit = async () => {
         if (!canSubmit || isSubmitting) return;
         setIsSubmitting(true);
         setError(undefined);
         try {
-            if (split) await api.recordOrderSplitPayment(bill.order_id, entries);
-            else if (method) await api.recordOrderPayment(bill.order_id, { method, amount: bill.amount_due });
+            if (split) await api.recordOrderSplitPayment(bill.order_id, entries.map(withReference));
+            else if (method) await api.recordOrderPayment(bill.order_id, withReference({ method, amount: bill.amount_due }));
             onPaid();
             onClose();
         } catch (error) {
@@ -83,6 +86,9 @@ export const PaymentModal = ({ bill, orderLabel, onClose, onPaid, onConflict }: 
                     </Button>
                 ))}
             </div>}
+            {(split ? amounts.upi !== "" : method === "upi") && (
+                <Input label="UPI reference" placeholder="Optional" maxLength={100} value={reference} onChange={setReference} isDisabled={isSubmitting} />
+            )}
         </FormModal>
     );
 };

@@ -174,6 +174,30 @@ export interface TableOrderSummary {
 export interface PaymentInput {
     method: PaymentMethod;
     amount: string;
+    upi_reference?: string;
+}
+
+export interface UpiReferenceRequest {
+    id: number;
+    upi_reference: string;
+    status: "pending" | "approved" | "rejected";
+}
+
+export type AccountingEntry = Pick<Order, "id" | "restaurant_id" | "invoice_number" | "type" | "table_number" | "customer_name"> & {
+    checked_out_at: string | null;
+    amount_due: string;
+    method: PaymentMethod | null;
+    amount: string | null;
+    upi_reference: string | null;
+    upi_reference_request?: UpiReferenceRequest | null;
+};
+
+interface AccountingPage {
+    entries: AccountingEntry[];
+    has_more: boolean;
+    payment_count: number;
+    totals_by_method: Record<PaymentMethod, string>;
+    total: string;
 }
 
 export type PromoCode = { code: string; restaurant_id?: number; description?: string } & (
@@ -214,6 +238,7 @@ export interface OrderBilling extends FinalizedBill, CheckoutAttribution {
     status: OrderStatus;
     payment: Payment | null;
     payments: PaymentInput[];
+    upi_reference_request?: UpiReferenceRequest | null;
 }
 
 /** Server-side limit on entries per batch request. */
@@ -379,6 +404,29 @@ export const api = {
         const path = restaurantId === undefined ? "/orders" : `/restaurants/${restaurantId}/orders`;
         return request<OrderPage>(`${path}?${params}`);
     },
+    listAccounting: (
+        restaurantId: number | undefined, method: PaymentMethod | undefined, page: number,
+        checkout?: { from?: string; before?: string },
+    ) => {
+        const params = new URLSearchParams({ page: String(page) });
+        if (restaurantId !== undefined) params.set("restaurant_id", String(restaurantId));
+        if (method) params.set("method", method);
+        if (checkout?.from) params.set("checked_out_from", checkout.from);
+        if (checkout?.before) params.set("checked_out_before", checkout.before);
+        return request<AccountingPage>(`/accounting?${params}`);
+    },
+    updateUpiReference: (orderId: number, reference: string | null) =>
+        request<{ upi_reference: string | null }>(`/orders/${orderId}/payments/upi-reference`, {
+            method: "PATCH", body: JSON.stringify({ upi_reference: reference }),
+        }),
+    submitUpiReference: (orderId: number, reference: string) =>
+        request<UpiReferenceRequest>(`/orders/${orderId}/payments/upi-reference-requests`, {
+            method: "POST", body: JSON.stringify({ upi_reference: reference }),
+        }),
+    reviewUpiReference: (orderId: number, requestId: number, status: "approved" | "rejected") =>
+        request<UpiReferenceRequest>(`/orders/${orderId}/payments/upi-reference-requests/${requestId}`, {
+            method: "PATCH", body: JSON.stringify({ status }),
+        }),
     getOrderBilling: (orderId: number) => request<OrderBilling>(`/orders/${orderId}/billing`),
     getOrderItemNames: (orderId: number) => request<Record<number, string>>(`/orders/${orderId}/menu-item-names`),
     addOrderItems,

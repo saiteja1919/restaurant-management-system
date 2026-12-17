@@ -210,6 +210,8 @@ CAPTAIN_SCOPED_ROUTES = {
     ("put", "/orders/{order_id}/promo-code"),
     ("post", "/orders/{order_id}/payment"),
     ("post", "/orders/{order_id}/payments"),
+    ("patch", "/orders/{order_id}/payments/upi-reference"),
+    ("post", "/orders/{order_id}/payments/upi-reference-requests"),
 }
 
 
@@ -224,7 +226,7 @@ def test_every_route_needs_a_token_and_captains_only_reach_their_own(client, ano
     for method, path in routes:
         url = path.replace("{", "").replace("}", "")
         for name in (
-            "restaurant_id", "menu_id", "item_id", "user_id", "order_id", "invoice_number", "table_number", "line_id"
+            "restaurant_id", "menu_id", "item_id", "user_id", "order_id", "request_id", "invoice_number", "table_number", "line_id"
         ):
             url = url.replace(name, "1")
         body = {} if method == "get" else {"json": {}}

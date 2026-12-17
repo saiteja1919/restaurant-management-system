@@ -16,6 +16,7 @@ from pydantic import (
     Tag,
     field_serializer,
     field_validator,
+    model_validator,
     with_config,
 )
 from sqlalchemy import (
@@ -27,12 +28,15 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Select,
+    String,
     UniqueConstraint,
     and_,
+    cast,
     func,
     inspect,
     or_,
     select,
+    union_all,
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, joinedload, mapped_column, relationship
@@ -228,11 +232,33 @@ class BillPromoUpdate(BaseModel):
     code: _NonblankText | None
 
 
+_UpiReference = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class UpiReferenceUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    upi_reference: _UpiReference | None
+
+
+class UpiReferenceSubmission(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    upi_reference: _UpiReference
+
+
+class UpiReferenceDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["approved", "rejected"]
+
+
 class OrderPaymentInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     method: PaymentMethod
     amount: _RupeeAmount
+    upi_reference: _UpiReference | None = None
 
     @field_validator("amount")
     @classmethod
@@ -240,6 +266,12 @@ class OrderPaymentInput(BaseModel):
         if amount == "0.00":
             raise ValueError("Payment amount must be positive")
         return amount
+
+    @model_validator(mode="after")
+    def reference_requires_upi(self) -> OrderPaymentInput:
+        if self.upi_reference is not None and self.method != PaymentMethod.UPI:
+            raise ValueError("A UPI reference is only allowed for UPI payments")
+        return self
 
 
 class SplitPaymentInput(BaseModel):
@@ -340,12 +372,41 @@ class PromoCodeSuggestion(BaseModel):
     maximum_discount: str | None = None
 
 
-class OrderPayment(BaseModel):
+class OrderPayment(OrderPaymentInput):
     model_config = ConfigDict(from_attributes=True)
 
     order_id: int
-    method: PaymentMethod
-    amount: str
+
+
+class UpiReferenceRequest(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    upi_reference: str
+    status: Literal["pending", "approved", "rejected"]
+
+
+class AccountingEntry(BaseModel):
+    id: int
+    restaurant_id: int
+    invoice_number: int
+    type: OrderType
+    table_number: int | None
+    customer_name: str | None
+    amount_due: str
+    checked_out_at: _OrderTimestamp | None
+    method: PaymentMethod | None
+    amount: str | None
+    upi_reference: str | None
+    upi_reference_request: UpiReferenceRequest | None = None
+
+
+class AccountingPage(BaseModel):
+    entries: list[AccountingEntry]
+    has_more: bool
+    payment_count: int
+    totals_by_method: dict[PaymentMethod, str]
+    total: str
 
 
 class TableOrderSummary(BaseModel):
@@ -367,6 +428,7 @@ class OrderBilling(CheckoutDetails):
     settled: bool
     payment: OrderPayment | None
     payments: list[OrderPaymentInput] = []
+    upi_reference_request: UpiReferenceRequest | None = None
     abandoned_at: _OrderTimestamp | None = None
     abandoned_by: str | None = None
 
@@ -458,6 +520,75 @@ class _SplitPaymentRow(Base):
     order_id: Mapped[int] = mapped_column(ForeignKey("order_payments.order_id"), primary_key=True)
     method: Mapped[str] = mapped_column(primary_key=True)
     amount: Mapped[str]
+
+
+class _UpiReferenceRow(Base):
+    __tablename__ = "order_upi_references"
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("order_payments.order_id"), primary_key=True)
+    reference: Mapped[str | None]
+    edited_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class _UpiReferenceRequestRow(Base):
+    __tablename__ = "order_upi_reference_requests"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'approved', 'rejected')", name="ck_upi_request_status"),
+        Index("ix_upi_request_order", "order_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("order_payments.order_id"))
+    upi_reference: Mapped[str]
+    status: Mapped[str] = mapped_column(default="pending")
+    requested_by_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reviewed_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+def _latest_upi_reference_request(session: Session, order_id: int) -> _UpiReferenceRequestRow | None:
+    return session.scalar(
+        select(_UpiReferenceRequestRow).where(_UpiReferenceRequestRow.order_id == order_id)
+        .order_by(_UpiReferenceRequestRow.id.desc()).limit(1)
+    )
+
+
+def _payment_parts(session: Session, order_id: int) -> list[_SplitPaymentRow]:
+    return list(session.scalars(select(_SplitPaymentRow).where(_SplitPaymentRow.order_id == order_id)))
+
+
+def _payment_fields(payment: _OrderPaymentRow | _SplitPaymentRow, reference: str | None) -> dict:
+    fields = {"method": payment.method, "amount": payment.amount}
+    if payment.method == PaymentMethod.UPI and reference is not None:
+        fields["upi_reference"] = reference
+    return fields
+
+
+def _upi_reference(session: Session, order_id: int) -> str | None:
+    record = session.get(_UpiReferenceRow, order_id)
+    return record.reference if record is not None else None
+
+
+def _require_upi_payment(session: Session, order_id: int) -> None:
+    payment = session.get(_OrderPaymentRow, order_id)
+    if payment is None or not any(
+        part.method == PaymentMethod.UPI for part in (_payment_parts(session, order_id) or [payment])
+    ):
+        raise OrderConflict("No UPI payment is recorded for this invoice")
+
+
+def _save_upi_reference(session: Session, order_id: int, reference: str | None, user_id: int) -> None:
+    record = session.get(_UpiReferenceRow, order_id)
+    if (record.reference if record is not None else None) == reference:
+        return
+    if record is None:
+        record = _UpiReferenceRow(order_id=order_id)
+        session.add(record)
+    record.reference = reference
+    record.edited_by_user_id = user_id
+    record.edited_at = datetime.now(UTC)
 
 
 class _OrderItemRow(Base):
@@ -853,6 +984,84 @@ class OrderRepository:
                         entry.checked_out_by = name
         return OrderPage(orders=entries, has_more=len(rows) > limit)
 
+    def list_accounting(
+        self, restaurant_id: int | None, method: PaymentMethod | None, page: int, limit: int, *,
+        checked_out_from: datetime | None = None,
+        checked_out_before: datetime | None = None,
+    ) -> AccountingPage:
+        # A split payment has a parent row for settlement and one row per actual payment method.
+        has_parts = select(_SplitPaymentRow.order_id).where(
+            _SplitPaymentRow.order_id == _OrderPaymentRow.order_id
+        ).exists()
+        payments = union_all(
+            select(_OrderPaymentRow.order_id, cast(_OrderPaymentRow.method, String).label("method"), _OrderPaymentRow.amount)
+            .where(~has_parts),
+            select(_SplitPaymentRow.order_id, _SplitPaymentRow.method, _SplitPaymentRow.amount),
+        ).cte("accounting_payments")
+        latest_request_id = (
+            select(func.max(_UpiReferenceRequestRow.id))
+            .where(_UpiReferenceRequestRow.order_id == _OrderRow.id)
+            .correlate(_OrderRow).scalar_subquery()
+        )
+        query = (
+            select(
+                _OrderRow.id, _OrderRow.restaurant_id, _OrderRow.invoice_number, _OrderRow.type,
+                _OrderRow.table_number, _OrderRow.customer_name, _OrderBillRow.amount_due,
+                _OrderBillRow.checked_out_at, payments.c.method, payments.c.amount,
+                _UpiReferenceRow.reference.label("upi_reference"),
+                _UpiReferenceRequestRow,
+            )
+            .select_from(_OrderRow)
+            .join(_OrderBillRow, _OrderBillRow.order_id == _OrderRow.id)
+            .outerjoin(payments, payments.c.order_id == _OrderRow.id)
+            .outerjoin(_UpiReferenceRow, and_(
+                _UpiReferenceRow.order_id == _OrderRow.id, payments.c.method == PaymentMethod.UPI.value,
+            ))
+            .outerjoin(_UpiReferenceRequestRow, and_(
+                _UpiReferenceRequestRow.id == latest_request_id, payments.c.method == PaymentMethod.UPI.value,
+            ))
+            .where(_OrderRow.status == OrderStatus.CHECKED_OUT)
+            .order_by(_OrderRow.created_at.desc(), _OrderRow.id.desc(), payments.c.method)
+        )
+        if restaurant_id is not None:
+            query = query.where(_OrderRow.restaurant_id == restaurant_id)
+        if method is not None:
+            matching_orders = select(payments.c.order_id).where(payments.c.method == method.value)
+            query = query.where(_OrderRow.id.in_(matching_orders))
+        if checked_out_from is not None:
+            query = query.where(_OrderBillRow.checked_out_at >= checked_out_from)
+        if checked_out_before is not None:
+            query = query.where(_OrderBillRow.checked_out_at < checked_out_before)
+
+        start = (page - 1) * limit
+        entries = []
+        totals = dict.fromkeys(PaymentMethod, 0)
+        invoice_count = payment_count = 0
+        previous_order_id = None
+        # Keep all portions of an invoice on one page. Totals follow the selected method.
+        with Session(self._engine) as session:
+            for row in session.execute(query.execution_options(yield_per=256)).mappings():
+                if row["id"] != previous_order_id:
+                    invoice_count += 1
+                    previous_order_id = row["id"]
+                row_method = row["method"]
+                if row_method is not None and (method is None or row_method == method.value):
+                    totals[PaymentMethod(row_method)] += _rupees_to_paise(row["amount"])
+                    payment_count += 1
+                if start < invoice_count <= start + limit:
+                    entry = AccountingEntry.model_validate(row)
+                    reference_request = row[_UpiReferenceRequestRow]
+                    if reference_request is not None:
+                        entry.upi_reference_request = UpiReferenceRequest.model_validate(reference_request)
+                    entries.append(entry)
+        return AccountingPage(
+            entries=entries,
+            has_more=invoice_count > start + limit,
+            payment_count=payment_count,
+            totals_by_method={name: _format_rupees(amount) for name, amount in totals.items()},
+            total=_format_rupees(sum(totals.values())),
+        )
+
     def get_current_table_order(self, restaurant_id: int, table_number: int) -> Order:
         if not (1 <= restaurant_id <= SQLITE_INTEGER_MAX and 1 <= table_number <= SQLITE_INTEGER_MAX):
             raise OrderResourceNotFound("Order not found")
@@ -890,7 +1099,8 @@ class OrderRepository:
             if result is None:
                 raise OrderResourceNotFound("Order not found")
             order, promo, payment = result
-            parts = list(session.scalars(select(_SplitPaymentRow).where(_SplitPaymentRow.order_id == order_id)))
+            payments = (_payment_parts(session, order_id) or [payment]) if payment else []
+            reference = _upi_reference(session, order_id) if payment else None
             bill = order.bill
             amounts = bill or self._bill_amounts(order, promo)
             billing = OrderBilling(
@@ -901,12 +1111,16 @@ class OrderRepository:
                 discount=amounts.discount,
                 amount_due=amounts.amount_due,
                 settled=payment is not None or (bill is not None and amounts.amount_due == "0.00"),
-                payment=OrderPayment.model_validate(payment) if payment is not None and not parts else None,
-                payments=[OrderPaymentInput(method=part.method, amount=part.amount) for part in parts]
-                if parts else ([OrderPaymentInput(method=payment.method, amount=payment.amount)] if payment else []),
+                payment=OrderPayment(order_id=order_id, **_payment_fields(payment, reference))
+                if payment is not None and len(payments) == 1 else None,
+                payments=[OrderPaymentInput(**_payment_fields(part, reference)) for part in payments],
                 checked_out_at=bill.checked_out_at if bill is not None else None,
                 abandoned_at=order.abandoned_at,
             )
+            if any(part.method == PaymentMethod.UPI for part in payments):
+                reference_request = _latest_upi_reference_request(session, order_id)
+                if reference_request is not None:
+                    billing.upi_reference_request = UpiReferenceRequest.model_validate(reference_request)
             if order.status == OrderStatus.IN_PROGRESS and promo is not None:
                 reason = self._promo_ineligibility_reason(promo, order.restaurant_id, _rupees_to_paise(amounts.total))
                 if reason is not None:
@@ -1174,14 +1388,17 @@ class OrderRepository:
                     raise OrderConflict("A different payment is already recorded for this bill")
                 if (saved.method, saved.amount) != (payment.method, payment.amount):
                     raise OrderConflict("A different payment is already recorded for this bill")
-                return OrderPayment.model_validate(saved)
+                return OrderPayment(order_id=order_id, **_payment_fields(saved, _upi_reference(session, order_id)))
 
             if payment.amount != bill.amount_due:
                 raise OrderConflict(f"Submitted amount does not match the amount due of {bill.amount_due}")
 
             saved = _OrderPaymentRow(order_id=order_id, method=payment.method, amount=payment.amount)
             session.add(saved)
-            return OrderPayment.model_validate(saved)
+            if payment.upi_reference is not None:
+                session.flush()
+                session.add(_UpiReferenceRow(order_id=order_id, reference=payment.upi_reference))
+            return OrderPayment(order_id=order_id, **_payment_fields(saved, payment.upi_reference))
 
     def record_split_payment(self, order_id: int, payment: SplitPaymentInput) -> list[OrderPaymentInput]:
         with Session(self._engine) as session, session.begin():
@@ -1190,14 +1407,73 @@ class OrderRepository:
                 raise OrderConflict("Order has no finalized bill")
             saved = session.get(_OrderPaymentRow, order_id)
             if saved is not None:
-                parts = list(session.scalars(select(_SplitPaymentRow).where(_SplitPaymentRow.order_id == order_id)))
-                existing = {part.method: part.amount for part in parts} if parts else {saved.method: saved.amount}
+                parts = {part.method: part for part in _payment_parts(session, order_id)}
+                existing = {method: part.amount for method, part in parts.items()}
                 if existing != {part.method: part.amount for part in payment.payments}:
                     raise OrderConflict("A different payment is already recorded for this bill")
-                return payment.payments
+                reference = _upi_reference(session, order_id)
+                return [OrderPaymentInput(**_payment_fields(parts[part.method], reference)) for part in payment.payments]
             if sum(_rupees_to_paise(part.amount) for part in payment.payments) != _rupees_to_paise(order.bill.amount_due):
                 raise OrderConflict(f"Submitted amount does not match the amount due of {order.bill.amount_due}")
             session.add(_OrderPaymentRow(order_id=order_id, method=payment.payments[0].method, amount=payment.payments[0].amount))
             session.flush()
             session.add_all(_SplitPaymentRow(order_id=order_id, method=part.method, amount=part.amount) for part in payment.payments)
+            reference = next((part.upi_reference for part in payment.payments if part.method == PaymentMethod.UPI), None)
+            if reference is not None:
+                session.add(_UpiReferenceRow(order_id=order_id, reference=reference))
             return payment.payments
+
+    def update_upi_reference(
+        self, order_id: int, reference: str | None, *, user_id: int, is_admin: bool
+    ) -> UpiReferenceUpdate:
+        with Session(self._engine) as session, session.begin():
+            self._lock_order(session, order_id)
+            _require_upi_payment(session, order_id)
+            latest = _latest_upi_reference_request(session, order_id)
+            if latest is not None and latest.status == "pending":
+                raise OrderConflict("A UPI reference is already awaiting review")
+            if not is_admin and (_upi_reference(session, order_id) is None or reference is None):
+                raise OrderConflict("Captains can correct a saved reference or submit a missing one for review")
+            _save_upi_reference(session, order_id, reference, user_id)
+            return UpiReferenceUpdate(upi_reference=reference)
+
+    def submit_upi_reference(self, order_id: int, reference: str, *, user_id: int) -> UpiReferenceRequest:
+        with Session(self._engine) as session, session.begin():
+            self._lock_order(session, order_id)
+            _require_upi_payment(session, order_id)
+            if _upi_reference(session, order_id) is not None:
+                raise OrderConflict("This invoice already has a saved UPI reference")
+            latest = _latest_upi_reference_request(session, order_id)
+            if latest is not None and latest.status == "pending":
+                if latest.requested_by_user_id == user_id and latest.upi_reference == reference:
+                    return UpiReferenceRequest.model_validate(latest)
+                raise OrderConflict("A UPI reference is already awaiting review")
+            entry = _UpiReferenceRequestRow(
+                order_id=order_id, upi_reference=reference, requested_by_user_id=user_id, requested_at=datetime.now(UTC),
+            )
+            session.add(entry)
+            session.flush()
+            return UpiReferenceRequest.model_validate(entry)
+
+    def review_upi_reference(
+        self, order_id: int, request_id: int, decision: UpiReferenceDecision, *, user_id: int
+    ) -> UpiReferenceRequest:
+        if not 1 <= request_id <= SQLITE_INTEGER_MAX:
+            raise OrderResourceNotFound("UPI reference request not found")
+        with Session(self._engine) as session, session.begin():
+            self._lock_order(session, order_id)
+            entry = session.get(_UpiReferenceRequestRow, request_id)
+            if entry is None or entry.order_id != order_id:
+                raise OrderResourceNotFound("UPI reference request not found")
+            if entry.status == decision.status:
+                return UpiReferenceRequest.model_validate(entry)
+            if entry.status != "pending":
+                raise OrderConflict("This request has already been reviewed")
+            if decision.status == "approved":
+                if _upi_reference(session, order_id) is not None:
+                    raise OrderConflict("This invoice already has a saved UPI reference")
+                _save_upi_reference(session, order_id, entry.upi_reference, user_id)
+            entry.status = decision.status
+            entry.reviewed_by_user_id = user_id
+            entry.reviewed_at = datetime.now(UTC)
+            return UpiReferenceRequest.model_validate(entry)
