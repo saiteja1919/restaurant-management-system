@@ -1,10 +1,11 @@
 [dependency-groups]
-app = ["fastapi>=0.165", "pydantic>=2", "pyjwt>=2.10", "sqlalchemy>=2", "uvicorn", "python-dotenv>=1.2"]
+app = ["fastapi>=0.165", "pydantic>=2", "pyjwt>=2.10", "sqlalchemy>=2", "psycopg[binary]>=3", "uvicorn", "python-dotenv>=1.2"]
 test = [{ include-group = "app" }, "httpx2", "pytest", "pytest-bdd"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 markers = [
+    "deployment: Hosted deployment configuration",
     "accounting: Accounting reports and UPI references",
     "accounting_date: Checkout date filters and filtered accounting totals",
     "accounting_split: Split invoices and payment method filters",

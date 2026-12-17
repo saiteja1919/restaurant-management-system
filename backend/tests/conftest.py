@@ -10,6 +10,11 @@ from users import Role, UserInput
 PASSWORD = "correct-horse"
 
 
+@pytest.fixture(autouse=True)
+def isolate_database_environment(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+
 @pytest.fixture
 def anonymous(tmp_path, monkeypatch):
     """The running API without a token."""

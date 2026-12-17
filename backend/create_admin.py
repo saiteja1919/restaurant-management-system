@@ -4,7 +4,7 @@ from getpass import getpass
 
 from pydantic import ValidationError
 
-from database import DATABASE_URL, Base, create_database_engine
+from database import Base, create_database_engine, get_database_url
 from restaurants import RestaurantMenuRepository
 from users import Role, UserInput, UsernameTaken, UserRepository
 
@@ -20,7 +20,7 @@ def main() -> None:
     except ValidationError as error:
         raise SystemExit("\n".join(f"{e['loc'][0]}: {e['msg']}" for e in error.errors()))
 
-    engine = create_database_engine(DATABASE_URL)
+    engine = create_database_engine(get_database_url())
     try:
         Base.metadata.create_all(engine)
         created = UserRepository(engine, RestaurantMenuRepository(engine)).create_user(user)

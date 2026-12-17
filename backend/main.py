@@ -2,10 +2,12 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC
+from os import getenv
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer
 from pydantic import AwareDatetime, BaseModel
@@ -19,7 +21,7 @@ from auth import (
     require_restaurant_access,
     require_valid_token,
 )
-from database import DATABASE_URL, SQLITE_INTEGER_MAX, Base, create_database_engine
+from database import SQLITE_INTEGER_MAX, Base, create_database_engine, get_database_url
 from images import ImageUploadSignature, image_upload_signature
 from menus import (
     Menu,
@@ -112,7 +114,7 @@ from users import (
 async def lifespan(
     _: FastAPI,
 ) -> AsyncIterator[dict[str, object]]:
-    engine = create_database_engine(DATABASE_URL)
+    engine = create_database_engine(get_database_url())
     try:
         migrate_order_invoice_numbers(engine)
         Base.metadata.create_all(engine)
@@ -136,6 +138,13 @@ async def lifespan(
 
 app = FastAPI(lifespan=lifespan, dependencies=[Depends(HTTPBearer(auto_error=False))])
 app.middleware("http")(require_valid_token)
+if frontend_origin := getenv("FRONTEND_ORIGIN", "").strip().rstrip("/"):
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[frontend_origin],
+        allow_methods=["DELETE", "GET", "PATCH", "POST", "PUT"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
 
 admin = APIRouter(dependencies=[Depends(require_admin)])
 RestaurantAccess = Depends(require_restaurant_access)
