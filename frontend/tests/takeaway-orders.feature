@@ -73,11 +73,11 @@ Feature: Start and manage takeaway orders
     When I finalize the bill and record a cash payment
     Then the receipt for invoice 12 shows ₹149.00 received
 
-  Scenario: Abandon a takeaway order from the editor
+  Scenario: Cancel a takeaway order from the editor
     Given Central has an in-progress takeaway order for two Half Paneer sandwiches with invoice number 12
     When I look up takeaway order 12 at Central
-    And I abandon it with reason "Customer changed plans"
-    Then I see the abandoned status and the saved reason
+    And I cancel it with reason "Customer changed plans"
+    Then I see the cancelled status and the saved reason
     And the order items and customer details can no longer be edited
 
   Scenario: Use the same location sequence for dine-in and takeaway orders

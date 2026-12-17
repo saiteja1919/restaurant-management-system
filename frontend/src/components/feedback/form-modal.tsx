@@ -14,6 +14,7 @@ interface FormModalProps {
     title: string;
     description?: string;
     submitLabel: string;
+    dismissLabel?: string;
     isDestructive?: boolean;
     isSubmitting?: boolean;
     isSubmitDisabled?: boolean;
@@ -31,6 +32,7 @@ export const FormModal = ({
     title,
     description,
     submitLabel,
+    dismissLabel = "Cancel",
     isDestructive,
     isSubmitting,
     isSubmitDisabled,
@@ -67,7 +69,7 @@ export const FormModal = ({
 
                         <div className="flex flex-col-reverse gap-3 p-4 pt-6 sm:grid sm:grid-cols-2 sm:px-6 sm:pt-8 sm:pb-6">
                             <Button type="button" color="secondary" size="lg" onClick={() => onOpenChange(false)} isDisabled={isSubmitting}>
-                                Cancel
+                                {dismissLabel}
                             </Button>
                             <Button
                                 type="submit"

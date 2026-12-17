@@ -144,7 +144,7 @@ const actionTitles = {
     customer: "Customer details",
     promo: "Promo code",
     transfer: "Transfer table",
-    abandon: "Abandon order",
+    abandon: "Cancel order",
 } as const;
 
 const OrderActionModal = ({
@@ -220,8 +220,10 @@ const OrderActionModal = ({
             onOpenChange={(open) => !open && onClose()}
             icon={action === "abandon" ? Trash01 : Edit01}
             title={title}
-            description={action === "abandon" && order.type === "dine_in" ? "Abandoning the order will free the table." : undefined}
+            description={action === "abandon" && order.type === "dine_in" ? "Cancelling the order will free the table." : undefined}
             submitLabel={action === "transfer" || action === "abandon" ? title : "Save"}
+            dismissLabel={action === "abandon" ? "Keep order" : undefined}
+            isDestructive={action === "abandon"}
             isSubmitting={isSubmitting}
             isSubmitDisabled={invalid}
             error={error}
@@ -795,10 +797,10 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                         {order && bill ? (
                             <>
                                 <CheckoutDetails checkout={bill} />
-                                {bill.status === "abandoned" && <p className="text-sm text-tertiary">Abandoned · {order.abandonment_reason}</p>}
+                                {bill.status === "abandoned" && <p className="text-sm text-tertiary">Cancelled · {order.abandonment_reason}</p>}
                                 {bill.status === "abandoned" && bill.abandoned_at && (
                                     <p className="text-sm text-tertiary">
-                                        Abandoned {bill.abandoned_by && <>by {bill.abandoned_by} · </>}
+                                        Cancelled {bill.abandoned_by && <>by {bill.abandoned_by} · </>}
                                         <time dateTime={bill.abandoned_at}>{new Date(bill.abandoned_at).toLocaleString()}</time>
                                     </p>
                                 )}
@@ -875,7 +877,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                                                 isDisabled={isSending || isCheckingOut}
                                                 onClick={() => setAction("abandon")}
                                             >
-                                                Abandon order
+                                                Cancel order
                                             </Button>
                                         </div>
                                         <Button
