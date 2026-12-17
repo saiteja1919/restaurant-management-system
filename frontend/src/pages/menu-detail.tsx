@@ -363,7 +363,6 @@ export const MenuDetail = () => {
 
     return (
         <>
-            <a href="/image-credits.html" target="_blank" rel="noreferrer" className="text-xs text-tertiary underline">Reference photo credits</a>
             <Button href="/menus" color="link-gray" size="sm" iconLeading={ArrowLeft} className="mb-6">
                 All menus
             </Button>
@@ -463,7 +462,7 @@ export const MenuDetail = () => {
                 <>
                     {/* Filters */}
                     <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+                        <div className="-mx-1 flex gap-1.5 overflow-x-auto p-1">
                             {[ALL, ...categories].map((c) => {
                                 const count = c === ALL ? items.length : items.filter((i) => shown(i).category.toLowerCase() === c.toLowerCase()).length;
                                 const active = shownCategory === c;

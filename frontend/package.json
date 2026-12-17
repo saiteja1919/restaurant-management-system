@@ -7,8 +7,9 @@
         "dev": "vite",
         "build": "tsc -b && vite build",
         "preview": "vite preview",
-        "test": "npm run test:csv && npm run test:unit",
+        "test": "npm run test:csv && npm run test:menu-photos && npm run test:unit",
         "test:csv": "cucumber-js tests/menu-items-csv.feature --import tests/menu-items-csv.steps.mjs",
+        "test:menu-photos": "cucumber-js tests/menu-item-photos.feature --import tests/menu-item-photos.steps.mjs",
         "test:unit": "node --test tests/*.test.mjs"
     },
     "dependencies": {

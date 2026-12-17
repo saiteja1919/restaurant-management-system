@@ -23,6 +23,11 @@ Menu setup, restaurant assignments, and item management are implemented with SQL
 - An item can be edited, moved, or discontinued once no in-progress order or unpaid bill uses it at any location. Removed order lines and abandoned or settled orders allow changes.
 - Discontinuing an item hides it from ordering at every location using its menu. Restore brings back the same item ID. Adding an identical item creates a new ID.
 
+### Item photos
+
+- Admins can upload a photo or provide a hosted image URL in the item editor or through CSV import. Item cards use the saved image for the selected menu or restaurant and show a placeholder when the item has no image.
+- The app ships without sample photos or a photo credits page. The [item photo Gherkin scenarios](../frontend/tests/menu-item-photos.feature) run with `npm test` in `frontend`.
+
 ## Data model
 
 | Table | Columns | Notes |

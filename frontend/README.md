@@ -21,12 +21,13 @@ npm test           # all frontend tests
 npm run build      # type-check + production build into dist/
 ```
 
-Run `npm test` and `npm run build` before pushing; both must pass. `npm test` runs two suites, which can also be run separately:
+Run `npm test` and `npm run build` before pushing. `npm test` runs three suites that can also be run separately.
 
 - `npm run test:csv` — the menu CSV Gherkin scenarios (Cucumber).
+- `npm run test:menu-photos` — the menu item photo Gherkin scenarios (Cucumber).
 - `npm run test:unit` — the Node tests (`tests/*.test.mjs`): menu item removal, restaurant menu removal and table billing.
 
-The CSV scenarios use Cucumber and run on Node.js 22, 24, or 26 and newer. The scenarios and JavaScript step definitions live together in [`tests/`](tests/).
+The Cucumber scenarios run on Node.js 22, 24, or 26 and newer. The scenarios and JavaScript step definitions live together in [`tests/`](tests/).
 
 ## Screens
 
