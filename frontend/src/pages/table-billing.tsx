@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, CheckCircle, Edit01, Minus, Plus, SearchLg, SlashCircle01, Trash01 } from "@untitledui/icons";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Badge } from "@/components/base/badges/badges";
@@ -41,46 +41,63 @@ const paymentLabels = { card: "Card", upi: "UPI", cash: "Cash" };
 const invoiceLabel = (order: Order, layout?: TableLayout) =>
     `${order.table_number === null ? "Takeaway" : tableLabel(order.table_number, layout)} · Invoice #${order.invoice_number}`;
 
-const Receipt = ({ order, items, bill, itemName, label, backHref, backLabel, onUpdate }: {
+const FinalizedInvoice = ({ order, items, bill, itemName, restaurantName, label, backHref, backLabel, onUpdate, paymentAction }: {
     order: Order;
     items: OrderItemSummary[];
     bill: OrderBilling;
     itemName: (id: number) => string;
+    restaurantName?: string;
     label: string;
     backHref: string;
     backLabel: string;
     onUpdate: () => Promise<void>;
+    paymentAction?: ReactNode;
 }) => (
-    <div className="mx-auto flex max-w-md flex-col gap-5 rounded-2xl bg-primary p-6 shadow-xs ring-1 ring-secondary">
+    <section aria-label={bill.settled ? "Receipt" : "Bill"} className="receipt-print mx-auto flex max-w-md flex-col gap-5 rounded-2xl bg-primary p-6 shadow-xs ring-1 ring-secondary">
         <div className="flex flex-col items-center gap-2 text-center">
-            <CheckCircle className="size-10 text-fg-success-primary" aria-hidden="true" />
-            <h1 className="text-xl font-semibold text-primary">{bill.payments.length ? `${formatRupees(bill.amount_due)} received` : "Order settled"}</h1>
-            <p className="text-sm text-tertiary">{bill.payments.length ? bill.payments.map((payment) => `${paymentLabels[payment.method]}: ${formatRupees(payment.amount)}`).join(" · ") : "Zero balance"}</p>
+            {bill.settled && <CheckCircle className="receipt-screen-only size-10 text-fg-success-primary" aria-hidden="true" />}
+            {restaurantName && <p className="font-semibold text-primary">{restaurantName}</p>}
+            <h1 className={cx("text-xl font-semibold text-primary", (!bill.settled || bill.payments.length > 0) && "receipt-screen-only")}>
+                {bill.payments.length ? `${formatRupees(bill.amount_due)} received` : bill.settled ? "Order settled" : "Awaiting payment"}
+            </h1>
+            {bill.settled && (
+                <p className={cx("text-sm text-tertiary", bill.payments.length > 0 && "receipt-screen-only")}>
+                    {bill.payments.length ? bill.payments.map((payment) => `${paymentLabels[payment.method]}: ${formatRupees(payment.amount)}`).join(" · ") : "Zero balance"}
+                </p>
+            )}
             <p className="text-sm text-tertiary">{label}</p>
-            <CheckoutDetails checkout={bill} />
-            <p className="text-sm text-tertiary">{[order.customer_name, order.customer_phone, order.customer_email].filter(Boolean).join(" · ")}</p>
+            <CheckoutDetails checkout={bill} separateLines />
+            {order.customer_name && <p className="text-sm text-tertiary">{order.customer_name}</p>}
+            {(order.customer_phone || order.customer_email) && (
+                <p className="receipt-screen-only text-sm text-tertiary">{[order.customer_phone, order.customer_email].filter(Boolean).join(" · ")}</p>
+            )}
         </div>
         <ul className="divide-y divide-secondary border-y border-secondary">
             {items.map((item) => (
                 <li key={item.key} className="flex justify-between gap-3 py-2 text-sm">
-                    <span className="text-secondary">
-                        {item.quantity} × {itemName(item.menuItemId)} <span className="text-tertiary">{portionName(item.portion)}</span>
-                    </span>
+                    <div className="min-w-0 text-secondary">
+                        <p>{itemName(item.menuItemId)} <span className="text-tertiary">{portionName(item.portion)}</span></p>
+                        <p className="text-tertiary tabular-nums">{item.quantity} × {formatRupees(item.unitPrice)}</p>
+                    </div>
                     <span className="text-primary tabular-nums">{formatRupees(lineTotal(item))}</span>
                 </li>
             ))}
         </ul>
         <BillTotals bill={bill} />
         {bill.payments.filter((payment) => payment.method === "upi").map((payment) => (
-            <UpiReference
-                key={order.id} orderId={order.id} invoiceNumber={order.invoice_number}
-                reference={payment.upi_reference} review={bill.upi_reference_request} onChange={onUpdate}
-            />
+            <div key={order.id} className="receipt-screen-only">
+                <UpiReference
+                    orderId={order.id} invoiceNumber={order.invoice_number}
+                    reference={payment.upi_reference} review={bill.upi_reference_request} onChange={onUpdate}
+                />
+            </div>
         ))}
-        <Button size="lg" href={backHref}>
-            {backLabel}
-        </Button>
-    </div>
+        <div className="receipt-screen-only flex flex-col gap-3">
+            <Button size="lg" onClick={() => window.print()}>{bill.settled ? "Print receipt" : "Print bill"}</Button>
+            {paymentAction}
+            <Button size="lg" color="secondary" href={backHref}>{backLabel}</Button>
+        </div>
+    </section>
 );
 
 const BillTotals = ({ bill }: { bill: OrderBilling }) => (
@@ -495,12 +512,62 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
         </div>
     );
 
-    if (order && bill?.settled) {
-        if (table !== undefined && !tableLayout.data && tableLayout.isLoading) return <p role="status">Loading receipt…</p>;
-        return <Receipt order={order} items={orderItems} bill={bill} itemName={itemName} label={invoiceLabel(order, tableLayout.data)} backHref={returnHref} backLabel={backLabel} onUpdate={active.reload} />;
-    }
-
     const error = restaurant.error ?? menu.error ?? active.error ?? tableLayout.error;
+
+    if (order && bill?.status === "checked_out") {
+        if ((!r && restaurant.isLoading) || (!menu.data && menu.isLoading) ||
+            (table !== undefined && !tableLayout.data && tableLayout.isLoading) ||
+            (missingNamesOrderId !== undefined && !historicalNames.data && historicalNames.isLoading)) {
+            return <p role="status">Loading invoice…</p>;
+        }
+
+        const label = invoiceLabel(order, tableLayout.data);
+        const invoiceError = error ?? historicalNames.error;
+        return (
+            <>
+                {invoiceError && (
+                    <div className="mb-6">
+                        <ErrorBanner error={invoiceError} onRetry={() => void Promise.all([
+                            restaurant.reload(), menu.reload(), active.reload(), tableLayout.reload(), historicalNames.reload(),
+                        ])} />
+                    </div>
+                )}
+                <FinalizedInvoice
+                    order={order}
+                    items={orderItems}
+                    bill={bill}
+                    itemName={itemName}
+                    restaurantName={r?.name}
+                    label={label}
+                    backHref={returnHref}
+                    backLabel={backLabel}
+                    onUpdate={active.reload}
+                    paymentAction={!bill.settled && (
+                        <Button
+                            size="lg"
+                            color="secondary"
+                            isDisabled={active.isLoading || !!active.error}
+                            onClick={() => {
+                                if (!isTakeaway && !savedOrderId) showSavedOrder(order.id);
+                                setIsPaying(true);
+                            }}
+                        >
+                            Record payment
+                        </Button>
+                    )}
+                />
+                {!bill.settled && isPaying && (
+                    <PaymentModal
+                        orderLabel={label}
+                        bill={bill}
+                        onClose={() => setIsPaying(false)}
+                        onPaid={() => showSavedOrder(order.id)}
+                        onConflict={() => void active.reload()}
+                    />
+                )}
+            </>
+        );
+    }
 
     return (
         <>
@@ -718,7 +785,6 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                         <h2 className="text-md font-semibold text-primary">Order summary</h2>
                         {order && bill ? (
                             <>
-                                {bill.status === "checked_out" && <p className="text-sm font-medium text-secondary">Checked out · Awaiting payment</p>}
                                 <CheckoutDetails checkout={bill} />
                                 {bill.status === "abandoned" && <p className="text-sm text-tertiary">Abandoned · {order.abandonment_reason}</p>}
                                 {bill.status === "abandoned" && bill.abandoned_at && (
@@ -814,18 +880,6 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                                         {draft.length > 0 && <p className="text-sm text-tertiary">Save or remove the new items before finalizing the bill.</p>}
                                     </>
                                 )}
-                                {bill.status === "checked_out" && !bill.settled && (
-                                    <Button
-                                        size="lg"
-                                        isDisabled={active.isLoading || !!active.error}
-                                        onClick={() => {
-                                            if (!isTakeaway && !savedOrderId) showSavedOrder(order.id);
-                                            setIsPaying(true);
-                                        }}
-                                    >
-                                        Record payment
-                                    </Button>
-                                )}
                             </>
                         ) : (
                             <p className="text-sm text-tertiary">
@@ -862,15 +916,6 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                     itemName={itemName(editingQuantity.menu_item_id)}
                     onClose={() => setEditingQuantity(undefined)}
                     onSaved={() => void active.reload()}
-                />
-            )}
-            {order && bill?.status === "checked_out" && !bill.settled && isPaying && (
-                <PaymentModal
-                    orderLabel={invoiceLabel(order, tableLayout.data)}
-                    bill={bill}
-                    onClose={() => setIsPaying(false)}
-                    onPaid={() => showSavedOrder(order.id)}
-                    onConflict={() => void active.reload()}
                 />
             )}
             {order && bill?.status === "in_progress" && action && (

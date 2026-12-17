@@ -60,3 +60,62 @@ input[type="number"] {
 input[type="search"]::-webkit-search-cancel-button {
     -webkit-appearance: none;
 }
+
+@media print {
+    @page receipt {
+        size: auto;
+        margin: 0;
+    }
+
+    body:has(.receipt-print) {
+        page: receipt;
+    }
+
+    /* Remove the app layout so the receipt can flow across print pages. */
+    body:has(.receipt-print) :has(.receipt-print) {
+        display: contents;
+    }
+
+    body:has(.receipt-print) :not(.receipt-print, .receipt-print *, :has(.receipt-print)),
+    .receipt-print .receipt-screen-only {
+        display: none;
+    }
+
+    .receipt-print {
+        display: block;
+        width: 100%;
+        /* The printer driver selects the roll size. Leave room for its unprintable edges. */
+        max-width: 48mm;
+        padding: 2mm 0;
+        background: #fff;
+        box-shadow: none;
+        border-radius: 0;
+    }
+
+    .receipt-print * {
+        min-width: 0;
+        color: #000;
+        overflow-wrap: anywhere;
+    }
+
+    .receipt-print > * + * {
+        margin-block-start: 3mm;
+    }
+
+    .receipt-print li,
+    .receipt-print dl > div {
+        gap: 2mm;
+        break-inside: avoid;
+    }
+
+    .receipt-print dl {
+        break-inside: avoid;
+    }
+
+    .receipt-print li > :last-child,
+    .receipt-print dd {
+        flex: none;
+        max-width: 55%;
+        text-align: end;
+    }
+}
