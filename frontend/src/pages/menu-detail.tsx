@@ -13,7 +13,7 @@ import {
     Trash01,
     Upload01,
 } from "@untitledui/icons";
-import { useParams, useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { EmptyState } from "@/components/application/empty-state/empty-state";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
@@ -184,7 +184,35 @@ const ItemCard = ({ item, onEdit, onRemove, own, restaurantName, onStatusChange,
 
 export const MenuDetail = () => {
     const menuId = Number(useParams().menuId);
+    const navigate = useNavigate();
     const menu = useAsync(() => api.getMenu(menuId, true), [menuId]);
+    const [menuAction, setMenuAction] = useState<"rename" | "delete">();
+    const [menuName, setMenuName] = useState("");
+    const [isSavingMenu, setIsSavingMenu] = useState(false);
+    const [menuActionError, setMenuActionError] = useState<string>();
+    const openMenuAction = (action: "rename" | "delete") => {
+        setMenuName(menu.data?.name ?? "");
+        setMenuActionError(undefined);
+        setMenuAction(action);
+    };
+    const submitMenuAction = async () => {
+        setIsSavingMenu(true);
+        setMenuActionError(undefined);
+        try {
+            if (menuAction === "delete") {
+                await api.deleteMenu(menuId);
+                void navigate("/menus", { replace: true });
+            } else {
+                await api.renameMenu(menuId, menuName.trim());
+                await menu.reload();
+            }
+            setMenuAction(undefined);
+        } catch (error) {
+            setMenuActionError((error as Error).message);
+        } finally {
+            setIsSavingMenu(false);
+        }
+    };
     const [searchParams, setSearchParams] = useSearchParams();
     const serving = useAsync(() => loadRestaurantsServing(menuId), [menuId]);
     // The restaurant being managed, from the link; none means the default menu.
@@ -392,6 +420,12 @@ export const MenuDetail = () => {
                     </div>
                 </div>
                 <div className="flex flex-wrap gap-3">
+                    <Button color="secondary" size="md" iconLeading={Edit01} isDisabled={!m} onClick={() => openMenuAction("rename")}>
+                        Rename menu
+                    </Button>
+                    <Button color="secondary-destructive" size="md" iconLeading={Trash01} isDisabled={!m} onClick={() => openMenuAction("delete")}>
+                        Delete menu
+                    </Button>
                     <Button color="tertiary" size="md" iconLeading={FileDownload02} isDisabled={!m} onClick={() => setIsTemplateOpen(true)}>
                         Create / edit CSV
                     </Button>
@@ -434,6 +468,24 @@ export const MenuDetail = () => {
                 </div>
             </div>
             {exportError && <InlineError message={exportError} />}
+
+            {m && menuAction && (
+                <FormModal
+                    isOpen
+                    onOpenChange={(open) => !open && !isSavingMenu && setMenuAction(undefined)}
+                    icon={menuAction === "delete" ? Trash01 : Edit01}
+                    title={menuAction === "delete" ? `Delete ${m.name}?` : "Rename menu"}
+                    description={menuAction === "delete" ? "This menu will be removed from every restaurant that serves it. Past orders will be kept." : undefined}
+                    submitLabel={menuAction === "delete" ? "Delete menu" : "Save name"}
+                    isDestructive={menuAction === "delete"}
+                    isSubmitting={isSavingMenu}
+                    isSubmitDisabled={menuAction === "rename" && !menuName.trim()}
+                    error={menuActionError}
+                    onSubmit={submitMenuAction}
+                >
+                    {menuAction === "rename" && <Input autoFocus isRequired label="Menu name" value={menuName} onChange={setMenuName} />}
+                </FormModal>
+            )}
 
             {m && items.length === 0 ? (
                 <div className="rounded-xl bg-primary px-4 py-16 shadow-xs ring-1 ring-secondary">

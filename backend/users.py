@@ -173,11 +173,14 @@ class UserRepository:
     def update_user(self, user_id: int, changes: UserUpdate) -> User:
         if not SQLITE_INTEGER_MIN <= user_id <= SQLITE_INTEGER_MAX:
             raise UserNotFound("User not found")
-        self._check_restaurants(changes.get("restaurant_ids", []))
         with Session(self._engine) as session, session.begin():
             row = session.get(_UserRow, user_id)
             if row is None:
                 raise UserNotFound("User not found")
+            if "restaurant_ids" in changes:
+                # Existing assignments still allow staff to read an archived restaurant's order history.
+                current = session.scalars(select(_UserRestaurantRow.restaurant_id).where(_UserRestaurantRow.user_id == user_id))
+                self._check_restaurants(set(changes["restaurant_ids"]).difference(current))
             if "name" in changes:
                 row.name = changes["name"]
             if "role" in changes:

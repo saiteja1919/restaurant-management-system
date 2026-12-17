@@ -2,7 +2,7 @@ from bisect import bisect_left, bisect_right
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import JSON, BigInteger, CheckConstraint, Engine, ForeignKey, select
+from sqlalchemy import JSON, BigInteger, CheckConstraint, Engine, ForeignKey, delete, false, inspect, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from database import Base, SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN, create_database_engine, lock_sqlite_writer
@@ -69,6 +69,7 @@ class _RestaurantRow(Base):
     name: Mapped[str]
     location: Mapped[str]
     table_count: Mapped[int]
+    is_archived: Mapped[bool] = mapped_column(server_default=false())
 
 
 class _TableLayoutRow(Base):
@@ -85,6 +86,12 @@ class TableNameRow(Base):
     restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"), primary_key=True)
     table_number: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     name: Mapped[str]
+
+
+def migrate_archived_restaurants(engine: Engine) -> None:
+    with engine.begin() as connection:
+        if all(column["name"] != "is_archived" for column in inspect(connection).get_columns("restaurants")):
+            connection.exec_driver_sql("ALTER TABLE restaurants ADD COLUMN is_archived BOOLEAN NOT NULL DEFAULT FALSE")
 
 
 def _table_ranges(table_count: int, layout: _TableLayoutRow | None) -> TableRanges:
@@ -155,11 +162,31 @@ class RestaurantMenuRepository:
         with Session(self._engine) as session, session.begin():
             lock_sqlite_writer(session)
             row = session.get(_RestaurantRow, restaurant_id, with_for_update=True)
-            if row is None:
+            if row is None or row.is_archived:
                 return None
             self._resize_tables(session, row, table_count, remove_tables)
             row.name, row.location, row.table_count = name.strip(), location.strip(), table_count
             return Restaurant.model_validate(row)
+
+    def archive_restaurant(self, restaurant_id: int) -> bool:
+        from menus import _RestaurantMenuRow
+        from orders import OrderConflict, _OrderRow, active_orders_query
+
+        if not SQLITE_INTEGER_MIN <= restaurant_id <= SQLITE_INTEGER_MAX:
+            return False
+        with Session(self._engine) as session, session.begin():
+            lock_sqlite_writer(session)
+            row = session.get(_RestaurantRow, restaurant_id, with_for_update=True)
+            if row is None:
+                return False
+            if row.is_archived:
+                return True
+            active = active_orders_query().where(_OrderRow.restaurant_id == restaurant_id)
+            if session.scalar(active.with_only_columns(_OrderRow.id).limit(1)) is not None:
+                raise OrderConflict("This restaurant has an in-progress order or an unpaid bill.")
+            session.execute(delete(_RestaurantMenuRow).where(_RestaurantMenuRow.restaurant_id == restaurant_id))
+            row.is_archived = True
+            return True
 
     @staticmethod
     def _resize_tables(
@@ -217,15 +244,18 @@ class RestaurantMenuRepository:
     def table_is_configured(session: Session, restaurant: Restaurant, number: int) -> bool:
         return _includes_table(_table_ranges(restaurant.table_count, session.get(_TableLayoutRow, restaurant.id)), number)
 
-    def get_table_layout(self, restaurant_id: int) -> TableLayout:
+    def get_table_layout(self, restaurant_id: int, *, include_archived: bool = False) -> TableLayout:
         if not SQLITE_INTEGER_MIN <= restaurant_id <= SQLITE_INTEGER_MAX:
             raise TableNotFound("Restaurant not found")
         with Session(self._engine) as session:
-            result = session.execute(
+            query = (
                 select(_RestaurantRow.table_count, _TableLayoutRow)
                 .outerjoin(_TableLayoutRow)
                 .where(_RestaurantRow.id == restaurant_id)
-            ).one_or_none()
+            )
+            if not include_archived:
+                query = query.where(_RestaurantRow.is_archived.is_(False))
+            result = session.execute(query).one_or_none()
             if result is None:
                 raise TableNotFound("Restaurant not found")
             table_count, layout = result
@@ -241,7 +271,7 @@ class RestaurantMenuRepository:
             session.get(_RestaurantRow, restaurant_id, with_for_update=True)
             if SQLITE_INTEGER_MIN <= restaurant_id <= SQLITE_INTEGER_MAX else None
         )
-        if restaurant is None:
+        if restaurant is None or restaurant.is_archived:
             raise TableNotFound("Restaurant not found")
         ranges = _table_ranges(restaurant.table_count, session.get(_TableLayoutRow, restaurant_id))
         if not _includes_table(ranges, number):
@@ -266,9 +296,12 @@ class RestaurantMenuRepository:
             self._resize_tables(session, restaurant, restaurant.table_count - 1, [number])
             restaurant.table_count -= 1
 
-    def list_restaurants(self) -> list[Restaurant]:
+    def list_restaurants(self, *, include_archived: bool = False) -> list[Restaurant]:
         with Session(self._engine) as session:
-            rows = session.scalars(select(_RestaurantRow).order_by(_RestaurantRow.id))
+            query = select(_RestaurantRow).order_by(_RestaurantRow.id)
+            if not include_archived:
+                query = query.where(_RestaurantRow.is_archived.is_(False))
+            rows = session.scalars(query)
             return [Restaurant.model_validate(row) for row in rows]
 
     @staticmethod
@@ -276,14 +309,14 @@ class RestaurantMenuRepository:
         if not SQLITE_INTEGER_MIN <= restaurant_id <= SQLITE_INTEGER_MAX:
             return None
         row = session.get(_RestaurantRow, restaurant_id, with_for_update=True)
-        return Restaurant.model_validate(row) if row is not None else None
+        return Restaurant.model_validate(row) if row is not None and not row.is_archived else None
 
-    def get_restaurant(self, restaurant_id: int) -> Restaurant | None:
+    def get_restaurant(self, restaurant_id: int, *, include_archived: bool = False) -> Restaurant | None:
         if not SQLITE_INTEGER_MIN <= restaurant_id <= SQLITE_INTEGER_MAX:
             return None
 
         with Session(self._engine) as session:
             row = session.get(_RestaurantRow, restaurant_id)
-            if row is None:
+            if row is None or (row.is_archived and not include_archived):
                 return None
             return Restaurant.model_validate(row)

@@ -371,12 +371,14 @@ export const api = {
     createUser: (input: UserInput) => request<User>("/users", { method: "POST", body: JSON.stringify(input) }),
     updateUser: (id: number, changes: UserUpdate) => request<User>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
 
-    listRestaurants: () => request<Restaurant[]>("/restaurants"),
-    getRestaurant: (id: number) => request<Restaurant>(`/restaurants/${id}`),
+    listRestaurants: (includeArchived = false) => request<Restaurant[]>(`/restaurants${includeArchived ? "?include_archived=true" : ""}`),
+    getRestaurant: (id: number, includeArchived = false) => request<Restaurant>(`/restaurants/${id}${includeArchived ? "?include_archived=true" : ""}`),
     createRestaurant: (input: RestaurantInput) => request<Restaurant>("/restaurants", { method: "POST", body: JSON.stringify(input) }),
     updateRestaurant: (id: number, input: RestaurantInput & { remove_tables?: number[] }) =>
         request<Restaurant>(`/restaurants/${id}`, { method: "PUT", body: JSON.stringify(input) }),
-    getTableLayout: (restaurantId: number) => request<TableLayout>(`/restaurants/${restaurantId}/tables`),
+    deleteRestaurant: (id: number) => request<void>(`/restaurants/${id}`, { method: "DELETE" }),
+    getTableLayout: (restaurantId: number, includeArchived = false) =>
+        request<TableLayout>(`/restaurants/${restaurantId}/tables${includeArchived ? "?include_archived=true" : ""}`),
     renameTable: (restaurantId: number, tableNumber: number, name: string | null) =>
         request<void>(`/restaurants/${restaurantId}/tables/${tableNumber}`, { method: "PATCH", body: JSON.stringify({ name }) }),
     deleteTable: (restaurantId: number, tableNumber: number) =>
@@ -384,6 +386,8 @@ export const api = {
 
     listMenus: () => request<Menu[]>("/menus"),
     createMenu: (input: MenuInput) => request<Menu>("/menus", { method: "POST", body: JSON.stringify(input) }),
+    renameMenu: (menuId: number, name: string) => request<Menu>(`/menus/${menuId}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+    deleteMenu: (menuId: number) => request<void>(`/menus/${menuId}`, { method: "DELETE" }),
     listRestaurantMenus: (restaurantId: number) => request<Menu[]>(`/restaurants/${restaurantId}/menus`),
     /** Every item sold at the restaurant, from all its menus, as the restaurant sells it. Admins can include discontinued items. */
     listRestaurantMenuItems: (restaurantId: number, includeDiscontinued = false) =>

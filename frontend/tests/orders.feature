@@ -27,12 +27,12 @@ Feature: Find and reopen saved orders from one place
     Then I see only Riverside's takeaway invoice 1
 
   Scenario: Combine order type and status filters
-    Given Central's takeaway invoice 2 is abandoned
+    Given Central's takeaway invoice 2 is cancelled
     And Central has an in-progress takeaway order with invoice number 3
     When I open Orders and select Central
     And I choose the Takeaway filter and set Status to In progress
     Then I see only invoice 3
-    When I set Status to Abandoned
+    When I set Status to Cancelled
     Then I see only invoice 2
     When I set Status to All statuses
     Then I see takeaway invoices 3 and 2, newest first

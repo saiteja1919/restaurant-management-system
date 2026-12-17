@@ -23,7 +23,7 @@ const statusOptions = [
     { label: "In progress", value: "in_progress" },
     { label: "Awaiting payment", value: "awaiting_payment" },
     { label: "Settled", value: "settled" },
-    { label: "Abandoned", value: "abandoned" },
+    { label: "Cancelled", value: "abandoned" },
     { label: "Checked out (all)", value: "checked_out" },
 ] as const;
 
@@ -33,7 +33,7 @@ const parseOrderStatus = (value: string | null): OrderStatusFilter | undefined =
 const orderDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 const OrderStatusBadge = ({ order }: { order: OrderListEntry }) => {
-    if (order.status === "abandoned") return <Badge color="gray" size="sm">Abandoned</Badge>;
+    if (order.status === "abandoned") return <Badge color="gray" size="sm">Cancelled</Badge>;
     if (order.status === "in_progress") return <Badge color="brand" size="sm">In progress</Badge>;
     if (order.settled) return <Badge color="success" size="sm">Settled</Badge>;
     return <Badge color="warning" size="sm">Awaiting payment</Badge>;
@@ -110,7 +110,7 @@ const OrdersList = ({ restaurantId, locationLabels, orderType, orderStatus, page
 export const Orders = () => {
     const [params, setParams] = useSearchParams();
     const isAdmin = useAuth().user?.role === "admin";
-    const restaurants = useAsync(api.listRestaurants);
+    const restaurants = useAsync(() => api.listRestaurants(true));
     const locations = restaurants.data ?? [];
     const locationLabels = new Map(locations.map((r) => [r.id, `${r.name} · ${r.location}`]));
     const restaurant = locations.find((r) => String(r.id) === params.get("restaurant"));
