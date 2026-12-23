@@ -70,3 +70,29 @@ Feature: Print finalized bills and receipts
     When I print the bill
     Then all items print in order across the page boundary
     And the final item and the complete totals are visible on the printout
+
+  Scenario Outline: Return to billing immediately after recording payment
+    Given I am collecting payment for a finalized <order type> bill
+    When the full balance is successfully recorded using <payment>
+    Then the payment dialog closes
+    And the paid receipt screen is no longer displayed
+    And I see <billing screen> ready for the next bill
+
+    Examples:
+      | order type | payment          | billing screen                    |
+      | dine-in    | a single method  | the location's table billing page |
+      | dine-in    | split methods    | the location's table billing page |
+      | takeaway   | a single method  | a fresh takeaway bill             |
+      | takeaway   | split methods    | a fresh takeaway bill             |
+
+  Scenario: Keep the payment dialog available when recording payment fails
+    Given I am collecting payment for a finalized bill
+    When recording the payment fails
+    Then I see the payment error
+    And I can correct or retry the payment without leaving the bill
+
+  Scenario: Reprint a paid receipt from Orders
+    Given payment was recorded and I was returned to billing
+    When I open Orders and select the paid invoice
+    Then the saved paid receipt is displayed
+    And I can print that receipt again

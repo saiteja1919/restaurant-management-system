@@ -81,3 +81,8 @@ Paneer Tikka,Starters,Char-grilled cottage cheese with mint chutney,,,180.00,320
 - `src/components/base/`, `application/`, `foundations/` — Untitled UI library components (add more with `npx untitledui@latest add <name>`)
 
 `GET /menus` is restricted to admins. Captains can only access menus served at one of their allocated restaurants.
+
+
+## Billing completion
+
+After a successful payment, dine-in returns to the location's tables and takeaway returns to a fresh bill. Open the paid bill from Orders to reprint it.

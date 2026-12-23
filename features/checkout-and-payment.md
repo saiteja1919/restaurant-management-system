@@ -48,6 +48,10 @@ When a reference was left blank, a captain submits it for review from the receip
 
 See the [accounting scenarios](../backend/tests/accounting.feature).
 
+## Return to billing after payment
+
+After successfully recording a single-method or split payment, the billing editor navigates with history replacement to the location's table billing page (dine-in) or a fresh takeaway editor. The paid invoice remains accessible through Orders for reprinting. Failed payment requests keep the payment dialog open for correction or retry.
+
 ## Deferred decisions
 
 - Taxes and service charges.

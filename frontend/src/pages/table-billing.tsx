@@ -572,7 +572,11 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                         orderLabel={label}
                         bill={bill}
                         onClose={() => setIsPaying(false)}
-                        onPaid={() => showSavedOrder(order.id)}
+                        onPaid={() => {
+                            setDraft([]);
+                            setIsPaying(false);
+                            void navigate(backHref, { replace: true });
+                        }}
                         onConflict={() => void active.reload()}
                     />
                 )}
