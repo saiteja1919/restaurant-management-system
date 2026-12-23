@@ -20,14 +20,14 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
         entries, has_more: false, payment_count: 3,
         total: "350.00", totals_by_method: { cash: "100.00", card: "100.00", upi: "150.00" },
     };
-    const restaurants = [{ id: 1, name: "Central", location: "Downtown", table_count: 4 }];
+    const restaurants = [{ id: 1, name: "Central", location: "Downtown", table_count: 4 }, { id: 2, name: "Riverside", location: "Uptown", table_count: 4 }];
     const expenses = {
         reports: [{
             id: 1, restaurant_id: 1, label: "Cleaning supplies", amount: "450.00",
             status: "in_review", submitted_by: "Ravi", submitted_at: "2026-12-16T10:00:00Z",
         }, {
             id: 2, restaurant_id: 1, label: "Kitchen supplies", amount: "120.00",
-            status: "rejected", submitted_by: "Ravi", submitted_at: "2026-12-15T10:00:00Z",
+            status: "rejected", history: [{ id: 1, actor_name: "Audit admin", edited_at: "2026-12-17T10:00:00Z", changes: { amount: ["100", "120"], restaurant_id: ["1", "2"] },  }], submitted_by_user_id: 8, submitted_by: "Ravi", submitted_at: "2026-12-15T10:00:00Z",
             description: "Supplies for the kitchen", rejection_reason: "Please include the receipt",
         }],
         has_more: true,
@@ -57,7 +57,7 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
                     });`;
                 }
                 if (id.endsWith("/src/providers/auth-provider.tsx")) {
-                    return 'export const useAuth = () => ({ user: { role: "admin" } });';
+                    return 'export const useAuth = () => ({ user: { id: 5, role: "admin" } });';
                 }
             },
         }],
@@ -112,11 +112,9 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
             assert.match(full, /In review/);
             assert.match(full, /Approve/);
             assert.match(full, />Reject<\/span>/);
-            const statusFilter = full.match(/<select\b[^>]*aria-label="Expense report status"[^>]*>([\s\S]*?)<\/select>/)?.[1];
-            assert.ok(statusFilter);
-            for (const label of ["All statuses", "In review", "Approved", "Reimbursed", "Rejected"]) {
-                assert.ok(statusFilter.includes(`>${label}</option>`));
-            }
+            assert.match(full, /Reimbursed expenses/);
+            assert.match(full, /Edit and resubmit/);
+            assert.doesNotMatch(full, /<select\b[^>]*aria-label="Expense report status"/);
         });
 
         await context.test("shows independent expense pagination when older reports exist", () => {
@@ -131,7 +129,7 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
 
         await context.test("lets admins collapse the expense report list and keep Log expense accessible", async () => {
             const getToggle = (html) => (html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? [])
-                .find((button) => button.includes("Expense reports"));
+                .find((button) => button.includes("Expense reports") || button.includes("Reimbursed expenses"));
             const expanded = getToggle(full);
             assert.ok(expanded);
             assert.match(expanded, /aria-expanded="true"/);
@@ -166,7 +164,7 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
             }
         });
 
-        await context.test("captain report actions are limited to submitting and viewing", async () => {
+        await context.test("captains can resubmit rejected expenses without approving them", async () => {
             const { MyExpenseReports } = await server.ssrLoadModule("/src/pages/my-expense-reports.tsx");
             const html = renderToStaticMarkup(createElement(MyExpenseReports));
             assert.match(html, /My expense reports/);
@@ -175,7 +173,13 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
             assert.match(html, /Older expenses/);
             assert.match(html, /Supplies for the kitchen/);
             assert.match(html, /Please include the receipt/);
-            assert.match(html, /Log new expense/);
+            assert.match(html, /Ravi/);
+            assert.match(html, /Edit history/);
+            assert.match(html, /Audit admin/);
+            assert.match(html, /Restaurant: Central · Downtown → Riverside · Uptown/);
+            assert.doesNotMatch(html, /restaurant id: 1 → 2/);
+            assert.match(html, /Edit and resubmit/);
+            assert.doesNotMatch(html, /Log new expense/);
             assert.doesNotMatch(html, />(Approve|Reject|Mark reimbursed)<\/span>/);
         });
 

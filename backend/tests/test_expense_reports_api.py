@@ -38,7 +38,7 @@ def test_reject_expense():
     pass
 
 
-@scenario("expense_reports.feature", "A captain reads the rejection reason and logs a replacement expense")
+@scenario("expense_reports.feature", "A captain reads the rejection reason and corrects the same expense")
 def test_rejection_reason_and_description():
     pass
 
@@ -240,13 +240,20 @@ def see_expense_notes(described_expense):
     assert report_details(actor, report) == saved
 
 
-@then("the captain can submit a new expense for review")
-def submit_replacement(described_expense):
+@then("the captain can correct and resubmit the same expense for review")
+def resubmit_corrected_expense(described_expense):
     actor, report = described_expense
-    replacement = submit(actor, report["restaurant_id"])
-    assert replacement["id"] != report["id"]
-    assert replacement["status"] == "in_review"
-    assert replacement["description"] is None
+    response = actor.put(f"/expense-reports/{report['id']}", json={
+        "restaurant_id": report["restaurant_id"], "label": "Cleaning supplies", "amount": "425.00",
+        "description": "Corrected amount for kitchen supplies",
+    })
+    assert response.status_code == 200, response.text
+    corrected = response.json()
+    assert corrected["id"] == report["id"]
+    assert corrected["status"] == "in_review"
+    assert corrected["amount"] == "425.00"
+    assert corrected["submitted_by"] == report["submitted_by"]
+    assert len(get_expense_page(actor)["reports"]) == 1
 
 
 def test_existing_expense_reports_gain_rejection_fields_on_startup(tmp_path, monkeypatch):

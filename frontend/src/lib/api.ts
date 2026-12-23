@@ -203,6 +203,7 @@ interface AccountingPage {
 export type ExpenseStatus = "in_review" | "approved" | "reimbursed" | "rejected";
 export type ExpenseReportInput = { restaurant_id: number; label: string; amount: string; description?: string | null };
 export type ExpenseReport = ExpenseReportInput & {
+    history: { id: number; actor_name: string; actor_user_id: number; edited_at: string; changes: Record<string, [string | null, string | null]> }[];
     id: number;
     submitted_by_user_id: number;
     status: ExpenseStatus;
@@ -478,6 +479,8 @@ export const api = {
     },
     submitExpenseReport: (expense: ExpenseReportInput) =>
         request<ExpenseReport>("/expense-reports", { method: "POST", body: JSON.stringify(expense) }),
+    resubmitExpenseReport: (id: number, expense: ExpenseReportInput) =>
+        request<ExpenseReport>(`/expense-reports/${id}`, { method: "PUT", body: JSON.stringify(expense) }),
     changeExpenseStatus: (reportId: number, status: Exclude<ExpenseStatus, "in_review">, rejectionReason?: string) =>
         request<ExpenseReport>(`/expense-reports/${reportId}/status`, {
             method: "PATCH", body: JSON.stringify({ status, rejection_reason: rejectionReason }),

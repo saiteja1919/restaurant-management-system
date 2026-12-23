@@ -36,3 +36,8 @@ Create a Cloudinary account and copy the cloud name, API key, and API secret fro
 Admins can upload JPG, PNG, and WebP photos in Add/Edit item. The browser uploads directly using server-signed fixed parameters; the database stores the returned HTTPS URL. Uploads are resized to at most 1600 × 1600 pixels. The UI accepts up to 5 MB per image; configure a signed Cloudinary upload preset/account policy if a provider-enforced size cap is needed.
 
 For CSV imports, upload photos in the import dialog first, then put their exact filenames in `image_url` (for example `paneer.jpg`). Choose the CSV afterward and review before saving. Existing hosted URLs continue to work and are not copied to Cloudinary. Filenames must be unique within an import. A missing filename blocks preview. Successfully uploaded images remain in Cloudinary if the form is cancelled or the image is replaced; cleanup is manual in the Cloudinary media library. This release stores URLs and does not automatically delete shared assets.
+
+
+## Expense corrections
+
+`PUT /expense-reports/{id}` edits In review expenses or resubmits rejected ones. Admins can correct any report in these states; captains are limited to their own submissions. Startup creates `expense_edits` for account-attributed before/after history. Original submission attribution is preserved. See [expense reports](../features/expenses.md).

@@ -21,4 +21,8 @@ Technical decisions for the restaurant management system.
 
 - Menu assignments can vary by location. Restaurants can share menus, and menu items carry a category and a price for each portion.
 - Takeaway item edits can include an optional comment after the order is placed.
-- Expenses are stored as label and amount pairs linked to the entering user.
+- Expenses retain their submitter and submission time during corrections. Admins or the original submitter can edit In review or rejected reports. The `expense_edits` table records the editing account, UTC timestamp, and before/after values.
+
+## Accepted limitation: restaurant name history
+
+Restaurant references in expense edit history store IDs, not name snapshots. The UI displays the latest name when it can resolve the ID from the available catalog. Older history entries consequently reflect later renames. Historical restaurant names and rename history are not preserved; this trade-off avoids duplicating names across expense history records.

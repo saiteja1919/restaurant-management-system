@@ -21,7 +21,7 @@ Takeaway and dine-in ordering, checkout, and payment recording are available in 
 | [Accounting](features/checkout-and-payment.md#accounting) | Admins see invoices and expense reports, filter the list by location, date, record type, and invoice payment method, and view inflow, outflow, and net for the selected location and dates. Captains can correct a saved UPI reference or submit a missing one from the receipt. |
 | [Promo codes](features/promo-codes.md) | Admins create global or restaurant-specific codes from the dashboard or scoped codes from a restaurant detail page. Flat discounts have an optional minimum bill, and percentage discounts have a minimum and cap. Staff can select one code from a dropdown with descriptions and conditions. The bill flags a selected code as inactive when the subtotal falls below its minimum. |
 | [Meal subscriptions](features/subscriptions.md) | Planned. Monthly billing and payment. |
-| [Expenses](features/expenses.md) | Admins and captains submit expense reports. Admins approve reports and record reimbursements from the Accounting list. |
+| [Expenses](features/expenses.md) | Admins and captains submit expense reports. Admins or the original submitter can edit In review reports and resubmit rejected ones on the same record, with account-attributed edit history. Admins approve reports and record reimbursements. |
 
 Active orders and unpaid bills block changes to the menu items they reference. [Menu item changes](features/orders.md#menu-item-changes)
 

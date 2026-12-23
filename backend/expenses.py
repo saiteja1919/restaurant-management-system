@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, ValidationInfo, field_validator
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, Engine, ForeignKey, Select, Text, func, inspect, or_, select, update
+from sqlalchemy import JSON, BigInteger, CheckConstraint, DateTime, Engine, ForeignKey, Select, Text, func, inspect, or_, select, update
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from database import SQLITE_INTEGER_MAX, Base, lock_sqlite_writer
@@ -36,6 +36,7 @@ class ExpenseReportInput(BaseModel):
     amount: RupeeAmount
     description: _OptionalNote = None
 
+
     @field_validator("amount")
     @classmethod
     def validate_amount(cls, amount: str) -> str:
@@ -58,6 +59,15 @@ class ExpenseStatusUpdate(BaseModel):
         return reason
 
 
+class ExpenseEdit(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    actor_user_id: int
+    actor_name: str
+    edited_at: _Timestamp
+    changes: dict[str, list[str | None]]
+
+
 class ExpenseReport(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -65,6 +75,7 @@ class ExpenseReport(BaseModel):
     restaurant_id: int
     label: str
     description: str | None
+    history: list[ExpenseEdit] = Field(default_factory=list)
     amount: str
     status: ExpenseStatus
     submitted_by_user_id: int
@@ -127,6 +138,16 @@ class _ExpenseReportRow(Base):
         return "rejected" if self.rejected_at is not None else self.stored_status
 
 
+class _ExpenseEditRow(Base):
+    __tablename__ = "expense_edits"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    expense_id: Mapped[int] = mapped_column(ForeignKey("expense_reports.id"), index=True)
+    actor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    actor_name: Mapped[str]
+    edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    changes: Mapped[dict] = mapped_column(JSON)
+
+
 def migrate_expense_reports(engine: Engine) -> None:
     """Add optional expense and rejection details to existing databases."""
     with Session(engine) as session, session.begin():
@@ -151,7 +172,17 @@ class ExpenseRepository:
         self._engine = engine
         self._users = users
 
+
     def _reports_with_names(self, reports: list[ExpenseReport]) -> list[ExpenseReport]:
+        with Session(self._engine) as session:
+            edits = session.scalars(select(_ExpenseEditRow).where(
+                _ExpenseEditRow.expense_id.in_([report.id for report in reports])
+            ).order_by(_ExpenseEditRow.id)).all()
+            by_report: dict[int, list[ExpenseEdit]] = {}
+            for edit in edits:
+                by_report.setdefault(edit.expense_id, []).append(ExpenseEdit.model_validate(edit))
+        for report in reports:
+            report.history = by_report.get(report.id, [])
         ids = {
             user_id for report in reports
             for user_id in (report.submitted_by_user_id, report.approved_by_user_id, report.reimbursed_by_user_id, report.rejected_by_user_id)
@@ -185,6 +216,7 @@ class ExpenseRepository:
             report = ExpenseReport.model_validate(row)
         report.submitted_by = user.name
         return report
+
 
     @staticmethod
     def _visible_reports(user: User):
@@ -283,6 +315,40 @@ class ExpenseRepository:
                 raise ExpenseStatusConflict(invalid)
             report = ExpenseReport.model_validate(row)
         return self._reports_with_names([report])[0]
+
+    def resubmit(self, report_id: int, expense: ExpenseReportInput, user: User) -> ExpenseReport:
+        with Session(self._engine) as session, session.begin():
+            lock_sqlite_writer(session)
+            row = session.scalar(self._visible_reports(user).where(
+                _ExpenseReportRow.id == report_id,
+            ).with_for_update())
+            if row is None:
+                raise ExpenseReportNotFound("Expense report not found")
+            if row.status not in ("rejected", "in_review"):
+                raise ExpenseStatusConflict("Only in-review or rejected expenses can be edited")
+            before = self._snapshot(row)
+            row.restaurant_id = expense.restaurant_id
+            row.label = expense.label
+            row.description = expense.description
+            row.amount_paise = rupees_to_paise(expense.amount)
+            row.rejected_at = None
+            row.rejected_by_user_id = None
+            row.rejection_reason = None
+            after = self._snapshot(row)
+            changes = {key: [before[key], value] for key, value in after.items() if before[key] != value}
+            if changes:
+                session.add(_ExpenseEditRow(expense_id=row.id, actor_user_id=user.id, actor_name=user.name,
+                    edited_at=datetime.now(UTC), changes=changes))
+            session.flush()
+            report = ExpenseReport.model_validate(row)
+        return self._reports_with_names([report])[0]
+
+    @staticmethod
+    def _snapshot(row: _ExpenseReportRow) -> dict[str, str | None]:
+        return {"restaurant_id": str(row.restaurant_id), "label": row.label, "description": row.description,
+                "amount": row.amount, "status": row.status,
+                "rejection_reason": row.rejection_reason}
+
 
     def reimbursed_total_paise(
         self, restaurant_id: int | None, *, date_from: datetime | None = None, date_before: datetime | None = None,

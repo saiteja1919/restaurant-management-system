@@ -25,11 +25,11 @@ type ExpenseFilters = { restaurant: string; status: ExpenseStatus | ""; search: 
 
 const validAmountFilter = (value: string) => !value || /^\d+(?:\.\d{1,2})?$/.test(value);
 
-const LogExpenseModal = ({ locationLabels, onClose, onSaved }: { locationLabels: LocationLabels; onClose: () => void; onSaved: () => void }) => {
-    const [location, setLocation] = useState(locationLabels.size === 1 ? String(locationLabels.keys().next().value) : "");
-    const [label, setLabel] = useState("");
-    const [description, setDescription] = useState("");
-    const [amount, setAmount] = useState("");
+const LogExpenseModal = ({ locationLabels, report, onClose, onSaved }: { locationLabels: LocationLabels; report?: ExpenseReport; onClose: () => void; onSaved: () => void }) => {
+    const [location, setLocation] = useState(report ? String(report.restaurant_id) : locationLabels.size === 1 ? String(locationLabels.keys().next().value) : "");
+    const [label, setLabel] = useState(report?.label ?? "");
+    const [description, setDescription] = useState(report?.description ?? "");
+    const [amount, setAmount] = useState(report?.amount ?? "");
     const [error, setError] = useState<string>();
     const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -40,9 +40,11 @@ const LogExpenseModal = ({ locationLabels, onClose, onSaved }: { locationLabels:
         setFieldErrors({});
         setIsSubmitting(true);
         try {
-            await api.submitExpenseReport({
+            const payload = {
                 restaurant_id: Number(location), label: label.trim(), amount: amount.trim(), description: description.trim() || null,
-            });
+            };
+            if (report) await api.resubmitExpenseReport(report.id, payload);
+            else await api.submitExpenseReport(payload);
             onSaved();
         } catch (err) {
             if (err instanceof ApiError && Object.keys(err.fieldErrors).length) setFieldErrors(err.fieldErrors);
@@ -57,8 +59,8 @@ const LogExpenseModal = ({ locationLabels, onClose, onSaved }: { locationLabels:
             isOpen
             onOpenChange={(open) => { if (!open && !isSubmitting) onClose(); }}
             icon={Receipt}
-            title="Log expense"
-            submitLabel="Submit for review"
+            title={report ? "Edit expense" : "Log expense"}
+            submitLabel={report ? report.status === "rejected" ? "Resubmit for review" : "Save changes" : "Submit for review"}
             isSubmitting={isSubmitting}
             isSubmitDisabled={!location || !label.trim() || !amount.trim()}
             error={error}
@@ -74,6 +76,7 @@ const LogExpenseModal = ({ locationLabels, onClose, onSaved }: { locationLabels:
                 aria-invalid={Boolean(fieldErrors.restaurant_id)}
                 hint={fieldErrors.restaurant_id}
             />
+            {report?.rejection_reason && <p className="text-sm text-secondary">Rejection reason: {report.rejection_reason}</p>}
             <Input
                 label="Expense label" value={label} onChange={setLabel} maxLength={200} isRequired
                 isDisabled={isSubmitting} isInvalid={Boolean(fieldErrors.label)} hint={fieldErrors.label}
@@ -175,12 +178,16 @@ export const ExpenseReports = ({
     );
     const { data, error, isLoading, reload } = useAsync(loadExpenses, [effectiveRestaurant, effectiveRange.start, effectiveRange.before, page, status, filters.search, filters.amountFrom, filters.amountTo, filters.submittedBy]);
     const reports = data?.reports;
+    const historyValue = (field: string, value: string | null) =>
+        value === null ? "—" : field === "restaurant_id" ? locationLabels.get(Number(value)) ?? "Unavailable restaurant" : value;
     const [isLogging, setIsLogging] = useState(false);
+    const [editing, setEditing] = useState<ExpenseReport>();
     const [selected, setSelected] = useState<ExpenseDecision>();
     const listId = useId();
 
     const onSaved = (submitted = false) => {
         setIsLogging(false);
+        setEditing(undefined);
         setSelected(undefined);
         if (submitted && page > 1) setPage(1);
         else void reload();
@@ -278,6 +285,13 @@ export const ExpenseReports = ({
                                             )}
                                         </dl>
                                     )}
+                                    {!!report.history?.length && <details className="px-4 pb-4 text-sm text-secondary">
+                                        <summary className="cursor-pointer font-medium">Edit history ({report.history.length})</summary>
+                                        <ol className="mt-2 space-y-3">{report.history.map((edit) => <li key={edit.id}>
+                                            <p>{edit.actor_name} · {reportTime.format(new Date(edit.edited_at))}</p>
+                                            {Object.entries(edit.changes).map(([field, [before, after]]) => <p key={field} className="break-words">{field === "restaurant_id" ? "Restaurant" : field.replaceAll("_", " ")}: {historyValue(field, before)} → {historyValue(field, after)}</p>)}
+                                        </li>)}</ol>
+                                    </details>}
                                     <div className="flex flex-wrap items-end justify-between gap-3 px-4 pb-4">
                                         <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
                                             {([
@@ -307,9 +321,9 @@ export const ExpenseReports = ({
                                                 Mark reimbursed
                                             </Button>
                                         )}
-                                        {!isAdmin && report.status === "rejected" && (
-                                            <Button size="sm" color="secondary" aria-haspopup="dialog" isDisabled={!locationLabels.size} onClick={() => setIsLogging(true)}>
-                                                Log new expense
+                                        {["rejected", "in_review"].includes(report.status) && (
+                                            <Button size="sm" color="secondary" aria-haspopup="dialog" isDisabled={!locationLabels.size} onClick={() => setEditing(report)}>
+                                                {report.status === "rejected" ? "Edit and resubmit" : "Edit expense"}
                                             </Button>
                                         )}
                                     </div>
@@ -330,6 +344,7 @@ export const ExpenseReports = ({
                     </nav>
                 )}
             </div>
+            {editing && <LogExpenseModal key={editing.id} report={editing} locationLabels={locationLabels} onClose={() => setEditing(undefined)} onSaved={() => onSaved(true)} />}
             {isLogging && <LogExpenseModal locationLabels={locationLabels} onClose={() => setIsLogging(false)} onSaved={() => onSaved(true)} />}
             {selected && <ExpenseStatusModal {...selected} onClose={() => setSelected(undefined)} onSaved={onSaved} />}
         </section>

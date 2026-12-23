@@ -19,7 +19,7 @@ contribute no outflow. After the submitter has been paid for an approved
 expense, an admin marks the report **Reimbursed**. The report records the
 admin and timestamp for each decision or reimbursement.
 Admins can include an optional reason when rejecting an expense. Captains
-can read the reason on their rejected report and log a new expense from it.
+can read the reason and choose **Edit and resubmit** to correct the same rejected report.
 
 Accounting shows Cash, Card, UPI, and Total under **Inflow**. **Outflow** shows
 one Expenses total from reimbursed reports. **Net** subtracts that total from
@@ -35,5 +35,15 @@ See the [expense report scenarios](../backend/tests/expense_reports.feature).
 
 - Attach a receipt photo or PDF to an expense report.
 - Record when an expense was incurred and assign it a category.
-- Copy a rejected report into a new submission for correction, with the original decision kept in history.
 - Record the reimbursement payment method and reference.
+
+
+## Edit and resubmit
+
+Admins can edit any In review or rejected expense. Captains can view and edit only expenses submitted through their account. Choose **Edit expense** for In review reports, or **Edit and resubmit** for rejected ones. Approved and reimbursed reports cannot be edited.
+
+Corrections keep the expense ID, original submitter, and submission timestamp. Rejected reports return to In review. Edit history records the editing account, time, and before/after values, including the previous rejection reason. Shared accounts identify the login used, not the physical person using it.
+
+## Limitation: restaurant names in edit history
+
+Expense edit history stores restaurant IDs and resolves display names from the available restaurant catalog. It does not duplicate restaurant names in each history entry. Renaming a restaurant therefore changes the name displayed in older expense history: the name at the time of the edit is not preserved. This is an accepted trade-off; restaurant rename history is not maintained. If an ID cannot be resolved from the available catalog, the UI shows **Unavailable restaurant**.

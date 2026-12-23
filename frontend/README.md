@@ -86,3 +86,8 @@ Paneer Tikka,Starters,Char-grilled cottage cheese with mint chutney,,,180.00,320
 ## Billing completion
 
 After a successful payment, dine-in returns to the location's tables and takeaway returns to a fresh bill. Open the paid bill from Orders to reprint it.
+
+
+## Expense corrections
+
+Open **Expense reports** (admin) or **My expenses** (captain), then expand an In review or rejected expense. Use **Edit expense** or **Edit and resubmit**, respectively. Admins can correct any such expense; captains can correct only their own submissions. The same record returns to review, preserving its submitter and submission time. Expand **Edit history** to see the editing account, time, and changed values.

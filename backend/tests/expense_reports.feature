@@ -104,11 +104,17 @@ Feature: Submit and reimburse restaurant expense reports
     And the rejected expense cannot be approved or reimbursed
     And the rejected expense contributes no outflow
 
-  Scenario: A captain reads the rejection reason and logs a replacement expense
+  Scenario: A captain reads the rejection reason and corrects the same expense
     Given a captain submitted an expense with a description
     When the admin rejects the expense and adds a reason
     Then the captain can read the original description and the rejection reason
-    And the captain can submit a new expense for review
+    And the captain can correct and resubmit the same expense for review
+
+  Scenario: An admin corrects another account's rejected expense
+    Given a captain has a rejected expense available for admin correction
+    When an admin corrects and resubmits that rejected expense
+    Then the corrected expense keeps its ID and original submitter
+    And the corrected expense returns to review without creating a duplicate
 
   Scenario Outline: Refuse reimbursement before approval or after it has been recorded
     Given an expense report is <current status>
@@ -186,3 +192,10 @@ Feature: Submit and reimburse restaurant expense reports
       | Invoices and expenses | invoices and expense reports |
       | Invoices              | only invoices                |
       | Expenses              | only expense reports         |
+
+  Scenario: Edit an expense before the review decision
+    Given an expense is In review
+    When its submitter or an admin saves a correction
+    Then the same report remains In review
+    And the edit is attributed to the signed-in account with a timestamp
+    And the original submission attribution is preserved

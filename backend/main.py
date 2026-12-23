@@ -800,6 +800,16 @@ def submit_expense_report(
     return repository.create(expense, user)
 
 
+@app.put("/expense-reports/{report_id}")
+def resubmit_expense_report(
+    report_id: ExpenseReportID, expense: ExpenseReportInput,
+    repository: Expenses, restaurants: Repository, user: CurrentUser,
+) -> ExpenseReport:
+    require_restaurant_access(expense.restaurant_id, user)
+    get_restaurant(expense.restaurant_id, restaurants)
+    return repository.resubmit(report_id, expense, user)
+
+
 @app.get("/expense-reports")
 def list_expense_reports(
     repository: Expenses,
