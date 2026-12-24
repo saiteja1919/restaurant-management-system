@@ -6,6 +6,7 @@ import { ButtonUtility } from "@/components/base/buttons/button-utility";
 import { ErrorBanner } from "@/components/feedback/error-banner";
 import { PageHeader } from "@/components/layout/page-header";
 import { RestaurantAvatar } from "@/components/restaurants/restaurant-avatar";
+import { AttendanceRoster } from "@/components/users/attendance-roster";
 import { UserModal } from "@/components/users/user-modal";
 import { type User, api } from "@/lib/api";
 import { useAsync } from "@/lib/use-async";
@@ -95,6 +96,7 @@ export const Staff = () => {
                 restaurants={data?.restaurants ?? []}
                 onSaved={() => void reload()}
             />
+            {data && <AttendanceRoster restaurants={data.restaurants} />}
         </>
     );
 };

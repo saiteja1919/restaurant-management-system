@@ -22,6 +22,7 @@ Takeaway and dine-in ordering, checkout, and payment recording are available in 
 | [Promo codes](features/promo-codes.md) | Admins create global or restaurant-specific codes from the dashboard or scoped codes from a restaurant detail page. Flat discounts have an optional minimum bill, and percentage discounts have a minimum and cap. Staff can select one code from a dropdown with descriptions and conditions. The bill flags a selected code as inactive when the subtotal falls below its minimum. |
 | [Meal subscriptions](features/subscriptions.md) | Planned. Monthly billing and payment. |
 | [Expenses](features/expenses.md) | Admins and captains submit expenses under their signed-in account with an optional private receipt photo. Admins and submitters can edit in-review expenses and resubmit rejected ones on the same record. A mandatory person name supports shared accounts; edit history identifies the editing account. Admins approve reports and record reimbursements. Photos remain until manually removed. Expense details are saved even if a receipt upload fails; the error appears only in the photo section, and staff can attach or replace the receipt later. |
+| [Branch attendance](features/attendance.md) | Proposed. Admins manage branch rosters and review daily logs across restaurants. Captains can record multiple check-ins and checkouts per day, including missed punches, at their assigned restaurants. |
 
 Active orders and unpaid bills block changes to the menu items they reference. [Menu item changes](features/orders.md#menu-item-changes)
 
@@ -64,4 +65,4 @@ Managers use the same admin role as the owner. See [users and access](features/u
 
 ## Feature files
 
-Feature specs are in the `features/` directory. They cover [restaurants](features/restaurants.md), [menus](features/menus.md), [users and access](features/users.md), orders, checkout and payment, promo codes, subscriptions, and expenses.
+Feature specs are in the `features/` directory. They cover [restaurants](features/restaurants.md), [menus](features/menus.md), [users and access](features/users.md), orders, checkout and payment, promo codes, subscriptions, expenses, and [branch attendance](features/attendance.md).

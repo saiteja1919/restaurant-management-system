@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer
 from pydantic import AwareDatetime, BaseModel
 
+from attendance import AttendanceNotFound, AttendanceRepository, RosterInput, RosterMember, RosterUpdate
 from auth import (
     TOKEN_LIFETIME,
     CurrentUser,
@@ -151,6 +152,7 @@ async def lifespan(
             "order_repository": OrderRepository(engine, menus, users),
             "user_repository": users,
             "expense_repository": ExpenseRepository(engine, users),
+            "attendance_repository": AttendanceRepository(engine),
         }
     finally:
         engine.dispose()
@@ -168,6 +170,34 @@ if frontend_origin := getenv("FRONTEND_ORIGIN", "").strip().rstrip("/"):
 
 admin = APIRouter(dependencies=[Depends(require_admin)])
 RestaurantAccess = Depends(require_restaurant_access)
+
+
+def get_attendance_repository(request: Request) -> AttendanceRepository:
+    return request.state.attendance_repository
+
+
+Attendance = Annotated[AttendanceRepository, Depends(get_attendance_repository)]
+AttendanceId = Annotated[int, Path(ge=1, le=SQLITE_INTEGER_MAX)]
+
+
+@app.exception_handler(AttendanceNotFound)
+async def attendance_not_found(_: Request, error: Exception) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(error)})
+
+
+@admin.get("/attendance/roster")
+def list_attendance_roster(repository: Attendance) -> list[RosterMember]:
+    return repository.list_roster()
+
+
+@admin.post("/attendance/roster", status_code=status.HTTP_201_CREATED)
+def add_attendance_member(entry: RosterInput, repository: Attendance) -> RosterMember:
+    return repository.add_member(entry)
+
+
+@admin.patch("/attendance/roster/{member_id}")
+def update_attendance_member(member_id: AttendanceId, changes: RosterUpdate, repository: Attendance) -> RosterMember:
+    return repository.update_member(member_id, changes)
 
 
 @admin.post("/images/upload-signature")

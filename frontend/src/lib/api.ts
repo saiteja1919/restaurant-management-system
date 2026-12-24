@@ -9,6 +9,14 @@ export interface Restaurant {
 
 export type RestaurantInput = Omit<Restaurant, "id">;
 
+export interface AttendanceRosterMember {
+    id: number;
+    restaurant_id: number;
+    name: string;
+    started_on: string;
+    ended_on: string | null;
+}
+
 export interface TableLayout {
     ranges: [first: number, last: number][];
     names: Partial<Record<number, string>>;
@@ -379,6 +387,11 @@ export const api = {
     listUsers: () => request<User[]>("/users"),
     createUser: (input: UserInput) => request<User>("/users", { method: "POST", body: JSON.stringify(input) }),
     updateUser: (id: number, changes: UserUpdate) => request<User>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
+    listAttendanceRoster: () => request<AttendanceRosterMember[]>("/attendance/roster"),
+    addAttendanceMember: (input: Pick<AttendanceRosterMember, "name" | "restaurant_id">) =>
+        request<AttendanceRosterMember>("/attendance/roster", { method: "POST", body: JSON.stringify(input) }),
+    updateAttendanceMember: (id: number, changes: { name?: string; deactivate?: boolean }) =>
+        request<AttendanceRosterMember>(`/attendance/roster/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
 
     listRestaurants: (includeArchived = false) => request<Restaurant[]>(`/restaurants${includeArchived ? "?include_archived=true" : ""}`),
     getRestaurant: (id: number, includeArchived = false) => request<Restaurant>(`/restaurants/${id}${includeArchived ? "?include_archived=true" : ""}`),

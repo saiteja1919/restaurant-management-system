@@ -33,6 +33,12 @@ and adds `outflow` method/total keys and `net_by_method` method/total keys.
 See the [expense specification](features/expenses.md#spend-methods-and-dashboard-analytics)
 and [acceptance scenarios](backend/tests/expense_reports.feature).
 
+## Proposed branch attendance
+
+- Reuse existing restaurant IDs and enforce restaurant allocations on the server when captains read logs or record punches. Roster management and corrections to saved punches require admin access.
+- Keep employee identity separate from login identity. Use the selected date to keep former staff visible in historical logs for the time they were on the roster.
+- Store the attendance time separately from the server-recorded entry time and recording account. Use the restaurant's local date for the log and retain original attribution when an admin corrects a punch. See the [attendance specification](features/attendance.md) and [acceptance scenarios](features/branch-attendance.feature).
+
 ## Constraints so far
 
 - Menu assignments can vary by location. Restaurants can share menus, and menu items carry a category and a price for each portion.
