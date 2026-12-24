@@ -14,15 +14,15 @@ interface NativeSelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>
 
 const styles = {
     sm: {
-        root: "py-2 pl-3 text-sm",
+        root: "py-2 pl-3 pr-8 text-sm",
         icon: "size-4 right-2.5 stroke-[2.25px]",
     },
     md: {
-        root: "py-2 pl-3 text-md",
+        root: "py-2 pl-3 pr-9 text-md",
         icon: "size-4 stroke-[2.25px] right-3",
     },
     lg: {
-        root: "py-2.5 px-3.5 text-md",
+        root: "py-2.5 pl-3.5 pr-9 text-md",
         icon: "size-5 right-3",
     },
 };
@@ -33,21 +33,21 @@ export const NativeSelect = ({ label, hint, options, className, selectClassName,
     const hintId = `select-native-hint-${id}`;
 
     return (
-        <div className={cx("w-full in-data-input-wrapper:w-max", className)}>
+        <div className={cx("w-full min-w-0 in-data-input-wrapper:w-max", className)}>
             {label && (
                 <Label htmlFor={selectId} id={selectId} isRequired={props.required} className="mb-1.5">
                     {label}
                 </Label>
             )}
 
-            <div className="relative grid w-full items-center">
+            <div className="relative grid w-full min-w-0 grid-cols-1 items-center">
                 <select
                     {...props}
                     id={selectId}
                     aria-describedby={hintId}
                     aria-labelledby={selectId}
                     className={cx(
-                        "appearance-none rounded-lg bg-primary font-medium text-primary shadow-xs ring-1 ring-primary outline-hidden transition duration-100 ease-linear ring-inset placeholder:text-fg-quaternary focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-50",
+                        "w-full min-w-0 truncate appearance-none rounded-lg bg-primary font-medium text-primary shadow-xs ring-1 ring-primary outline-hidden transition duration-100 ease-linear ring-inset placeholder:text-fg-quaternary focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-50",
 
                         styles[size].root,
 

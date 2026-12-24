@@ -1,4 +1,4 @@
-import { getLocalTimeZone, today } from "@internationalized/date";
+import { type CalendarDate, getLocalTimeZone } from "@internationalized/date";
 import { useControlledState } from "@react-stately/utils";
 import { Calendar as CalendarIcon } from "@untitledui/icons";
 import { useDateFormatter } from "react-aria";
@@ -8,17 +8,26 @@ import { Button, type ButtonProps } from "@/components/base/buttons/button";
 import { cx } from "@/utils/cx";
 import { Calendar } from "./calendar";
 
-const highlightedDates = [today(getLocalTimeZone())];
-
 interface DatePickerProps extends AriaDatePickerProps<DateValue> {
     /** The function to call when the apply button is clicked. */
     onApply?: () => void;
     /** The function to call when the cancel button is clicked. */
     onCancel?: () => void;
+    currentDate?: CalendarDate;
     size?: ButtonProps["size"];
 }
 
-export const DatePicker = ({ value: valueProp, defaultValue, onChange, onApply, onCancel, size = "sm", ...props }: DatePickerProps) => {
+export const DatePicker = ({
+    value: valueProp,
+    defaultValue,
+    onChange,
+    onApply,
+    onCancel,
+    currentDate,
+    shouldCloseOnSelect = false,
+    size = "sm",
+    ...props
+}: DatePickerProps) => {
     const formatter = useDateFormatter({
         month: "short",
         day: "numeric",
@@ -29,7 +38,7 @@ export const DatePicker = ({ value: valueProp, defaultValue, onChange, onApply, 
     const formattedDate = value ? formatter.format(value.toDate(getLocalTimeZone())) : "Select date";
 
     return (
-        <AriaDatePicker aria-label="Date picker" shouldCloseOnSelect={false} {...props} value={value} onChange={setValue}>
+        <AriaDatePicker aria-label="Date picker" shouldCloseOnSelect={shouldCloseOnSelect} {...props} value={value} onChange={setValue}>
             <AriaGroup>
                 <Button size={size} color="secondary" iconLeading={CalendarIcon}>
                     {formattedDate}
@@ -40,7 +49,7 @@ export const DatePicker = ({ value: valueProp, defaultValue, onChange, onApply, 
                 placement="bottom right"
                 className={({ isEntering, isExiting }) =>
                     cx(
-                        "origin-(--trigger-anchor-point) will-change-transform",
+                        "z-50 origin-(--trigger-anchor-point) will-change-transform",
                         isEntering &&
                             "duration-150 ease-out animate-in fade-in placement-right:slide-in-from-left-0.5 placement-top:slide-in-from-bottom-0.5 placement-bottom:slide-in-from-top-0.5",
                         isExiting &&
@@ -51,31 +60,33 @@ export const DatePicker = ({ value: valueProp, defaultValue, onChange, onApply, 
                 <AriaDialog aria-label="Date picker" className="rounded-2xl bg-primary shadow-xl ring ring-secondary_alt">
                     {({ close }) => (
                         <>
-                            <div className="flex px-6 py-5">
-                                <Calendar highlightedDates={highlightedDates} />
+                            <div className="flex px-2 py-4 sm:px-6 sm:py-5">
+                                <Calendar currentDate={currentDate} showDateControls={!shouldCloseOnSelect} />
                             </div>
-                            <div className="grid grid-cols-2 gap-3 border-t border-secondary p-4">
-                                <Button
-                                    size="md"
-                                    color="secondary"
-                                    onClick={() => {
-                                        onCancel?.();
-                                        close();
-                                    }}
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    size="md"
-                                    color="primary"
-                                    onClick={() => {
-                                        onApply?.();
-                                        close();
-                                    }}
-                                >
-                                    Apply
-                                </Button>
-                            </div>
+                            {!shouldCloseOnSelect && (
+                                <div className="grid grid-cols-2 gap-3 border-t border-secondary p-4">
+                                    <Button
+                                        size="md"
+                                        color="secondary"
+                                        onClick={() => {
+                                            onCancel?.();
+                                            close();
+                                        }}
+                                    >
+                                        Cancel
+                                    </Button>
+                                    <Button
+                                        size="md"
+                                        color="primary"
+                                        onClick={() => {
+                                            onApply?.();
+                                            close();
+                                        }}
+                                    >
+                                        Apply
+                                    </Button>
+                                </div>
+                            )}
                         </>
                     )}
                 </AriaDialog>

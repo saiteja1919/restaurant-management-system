@@ -57,7 +57,7 @@ export const FormModal = ({
                                 <AriaHeading slot="title" className="text-md font-semibold text-primary">
                                     {title}
                                 </AriaHeading>
-                                {description && <p className="text-sm text-tertiary">{description}</p>}
+                                {description && <p className="break-words text-sm text-tertiary">{description}</p>}
                             </div>
                             <CloseButton onPress={() => onOpenChange(false)} className="absolute top-3 right-3" />
                         </div>

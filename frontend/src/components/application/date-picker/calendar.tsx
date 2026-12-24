@@ -1,6 +1,6 @@
 import type { PropsWithChildren, ReactNode } from "react";
 import { Fragment, useState } from "react";
-import { getLocalTimeZone, today } from "@internationalized/date";
+import { type CalendarDate, getLocalTimeZone, today } from "@internationalized/date";
 import { ChevronLeft, ChevronRight } from "@untitledui/icons";
 import type { CalendarProps as AriaCalendarProps, DateValue } from "react-aria-components";
 import {
@@ -35,6 +35,8 @@ export const CalendarContextProvider = ({ children }: PropsWithChildren) => {
 interface CalendarProps extends AriaCalendarProps<DateValue> {
     /** The dates to highlight. */
     highlightedDates?: DateValue[];
+    currentDate?: CalendarDate;
+    showDateControls?: boolean;
     /**
      * The content to render between the header and the calendar grid.
      * If not provided, a default layout will be rendered with a date input and a today button.
@@ -42,7 +44,7 @@ interface CalendarProps extends AriaCalendarProps<DateValue> {
     children?: ReactNode;
 }
 
-export const Calendar = ({ highlightedDates, className, children, ...props }: CalendarProps) => {
+export const Calendar = ({ highlightedDates, currentDate, showDateControls = true, className, children, ...props }: CalendarProps) => {
     const context = useSlottedContext(AriaCalendarContext);
 
     const ContextWrapper = context ? Fragment : CalendarContextProvider;
@@ -58,22 +60,24 @@ export const Calendar = ({ highlightedDates, className, children, ...props }: Ca
                             <Button slot="next" iconLeading={ChevronRight} size="sm" color="tertiary" className="size-8" />
                         </header>
 
-                        {children || (
-                            <div className="flex gap-3">
-                                <InputDateBase aria-label="Date" size="sm" className="flex-1" />
-                                <Button
-                                    slot={null}
-                                    size="sm"
-                                    color="secondary"
-                                    onClick={() => {
-                                        state.setValue(today(getLocalTimeZone()));
-                                        state.setFocusedDate(today(getLocalTimeZone()));
-                                    }}
-                                >
-                                    Today
-                                </Button>
-                            </div>
-                        )}
+                        {children ||
+                            (showDateControls && (
+                                <div className="flex gap-3">
+                                    <InputDateBase aria-label="Date" size="sm" className="flex-1" />
+                                    <Button
+                                        slot={null}
+                                        size="sm"
+                                        color="secondary"
+                                        onClick={() => {
+                                            const date = currentDate ?? today(getLocalTimeZone());
+                                            state.setValue(date);
+                                            state.setFocusedDate(date);
+                                        }}
+                                    >
+                                        Today
+                                    </Button>
+                                </div>
+                            ))}
 
                         <AriaCalendarGrid weekdayStyle="short" className="w-max">
                             <AriaCalendarGridHeader className="border-b-4 border-transparent">
@@ -87,6 +91,7 @@ export const Calendar = ({ highlightedDates, className, children, ...props }: Ca
                                 {(date) => (
                                     <CalendarCell
                                         date={date}
+                                        currentDate={currentDate}
                                         isHighlighted={highlightedDates?.some((highlightedDate) => date.compare(highlightedDate) === 0)}
                                     />
                                 )}

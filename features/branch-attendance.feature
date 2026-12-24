@@ -85,7 +85,8 @@ Feature: Record daily attendance by restaurant branch
         | only a check-in at 09:00 | checkout | 17:00           |
 
     Scenario: See a day with no punches or an outstanding checkout
-      Given "Sita" has no punches on 2026-12-22
+      Given it is 08:00 on 2026-12-24 in the branch's local time
+      And "Sita" has no punches on 2026-12-22
       And "Sita" has only a 09:00 check-in on 2026-12-23
       When "Priya" opens the log for 2026-12-22
       Then "Sita" is listed with "No punches"

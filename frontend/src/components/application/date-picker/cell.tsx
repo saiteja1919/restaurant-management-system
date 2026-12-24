@@ -1,4 +1,4 @@
-import { getDayOfWeek, getLocalTimeZone, isToday } from "@internationalized/date";
+import { type CalendarDate, getDayOfWeek, getLocalTimeZone, isToday } from "@internationalized/date";
 import type { CalendarCellProps as AriaCalendarCellProps } from "react-aria-components";
 import { CalendarCell as AriaCalendarCell, RangeCalendarContext, useLocale, useSlottedContext } from "react-aria-components";
 import { cx } from "@/utils/cx";
@@ -8,11 +8,12 @@ interface CalendarCellProps extends AriaCalendarCellProps {
     isRangeCalendar?: boolean;
     /** Whether the cell is highlighted. */
     isHighlighted?: boolean;
+    currentDate?: CalendarDate;
     /** Whether to show out of range dates. */
     showOutOfRangeDates?: boolean;
 }
 
-export const CalendarCell = ({ date, isHighlighted, showOutOfRangeDates = false, ...props }: CalendarCellProps) => {
+export const CalendarCell = ({ date, isHighlighted, currentDate, showOutOfRangeDates = false, ...props }: CalendarCellProps) => {
     const { locale } = useLocale();
     const dayOfWeek = getDayOfWeek(date, locale);
     const rangeCalendarContext = useSlottedContext(RangeCalendarContext);
@@ -33,7 +34,7 @@ export const CalendarCell = ({ date, isHighlighted, showOutOfRangeDates = false,
     const isLastDayOfMonth = date.day === lastDayOfMonth;
     const isFirstDayOfMonth = date.day === 1;
 
-    const isTodayDate = isToday(date, getLocalTimeZone());
+    const isTodayDate = currentDate ? date.compare(currentDate) === 0 : isToday(date, getLocalTimeZone());
 
     return (
         <AriaCalendarCell
