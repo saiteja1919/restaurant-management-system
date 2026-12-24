@@ -1,5 +1,5 @@
 @frontend @expenses
-Feature: Correct rejected expenses and manage receipt photos
+Feature: Log expense spend methods, correct reports, and manage receipt photos
 
   Scenario: Require a person name on a shared device
     Given I am signed in using the shared account for my restaurant location
@@ -162,3 +162,46 @@ Feature: Correct rejected expenses and manage receipt photos
     Then the change shows "Restaurant: Central → Riverside"
     And numeric restaurant IDs are not displayed as names
     And a restaurant missing from the available catalog is shown as "Unavailable restaurant"
+
+  Scenario Outline: Require and display the expense spend method
+    Given I am logging an expense
+    When I choose <method> as the spend method and submit valid expense details
+    Then the expense list and expanded details show <method>
+    And the correction form retains <method>
+    And submitting without a spend method is prevented
+
+    Examples:
+      | method |
+      | Cash   |
+      | Card   |
+      | UPI    |
+
+  Scenario: Explain immediate reimbursement before approving Cash
+    Given I am an admin reviewing a Cash expense
+    When I choose Approve
+    Then the confirmation explains that approval immediately marks it Reimbursed
+    When I confirm approval
+    Then the report shows Reimbursed without a separate reimbursement action
+    And the Cash expense outflow and Cash net update
+
+  Scenario Outline: Keep Card and UPI approved until reimbursement
+    Given I am an admin reviewing a <method> expense
+    When I approve it
+    Then it shows Approved with a Mark reimbursed action
+    And it contributes no expense outflow until reimbursement is recorded
+
+    Examples:
+      | method |
+      | Card   |
+      | UPI    |
+
+  Scenario: Display cash flow in one panel
+    Given customer inflow and reimbursed expenses exist for Cash, Card, and UPI
+    When I open Accounting
+    Then one Cash flow panel shows overall net in the header
+    And a table shows Cash, Card, and UPI rows with Inflow, Expenses, and Net columns
+    And a separated Total footer summarizes all three methods
+    And the Net column is emphasized and negative nets are red
+    And mobile rows show three labeled amounts beneath each method
+    And a note explains that expenses include reimbursed reports
+    And zero values and negative nets are displayed

@@ -7,7 +7,7 @@ import { NativeSelect } from "@/components/base/select/select-native";
 import { TextArea } from "@/components/base/textarea/textarea";
 import { ErrorBanner, InlineError } from "@/components/feedback/error-banner";
 import { FormModal } from "@/components/feedback/form-modal";
-import { ApiError, api, type AccountingScope, type ExpenseReport, type ExpenseStatus } from "@/lib/api";
+import { ApiError, api, type AccountingScope, type ExpenseReport, type ExpenseStatus, type PaymentMethod } from "@/lib/api";
 import { formatRupees, localDateRange } from "@/lib/format";
 import { useAsync } from "@/lib/use-async";
 import { ExpensePhotoInput, ExpenseReceipt } from "./expense-photo";
@@ -19,6 +19,8 @@ const statuses = {
     reimbursed: { label: "Reimbursed", color: "success" },
 } as const;
 
+const spendLabels = { cash: "Cash", card: "Card", upi: "UPI" } as const;
+
 const reportTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 type LocationLabels = ReadonlyMap<number, string>;
 
@@ -29,6 +31,7 @@ const validAmountFilter = (value: string) => !value || /^\d+(?:\.\d{1,2})?$/.tes
 const LogExpenseModal = ({ locationLabels, report, onClose, onSaved }: { locationLabels: LocationLabels; report?: ExpenseReport; onClose: () => void; onSaved: () => void }) => {
     const [location, setLocation] = useState(report ? String(report.restaurant_id) : locationLabels.size === 1 ? String(locationLabels.keys().next().value) : "");
     const [incurredBy, setIncurredBy] = useState(report?.incurred_by ?? "");
+    const [spendMethod, setSpendMethod] = useState<PaymentMethod | "">(report?.spend_method ?? "");
     const [label, setLabel] = useState(report?.label ?? "");
     const [receiptPhoto, setReceiptPhoto] = useState<string>();
     const [photoBusy, setPhotoBusy] = useState(false);
@@ -42,7 +45,7 @@ const LogExpenseModal = ({ locationLabels, report, onClose, onSaved }: { locatio
     const fieldsDisabled = isSubmitting || Boolean(savedReport);
 
     const submit = async () => {
-        if (isSubmitting || photoBusy) return;
+        if (isSubmitting || photoBusy || !spendMethod) return;
         if (savedReport) { onSaved(); return; }
         setError(undefined);
         setReceiptError(undefined);
@@ -51,7 +54,7 @@ const LogExpenseModal = ({ locationLabels, report, onClose, onSaved }: { locatio
         try {
             const payload = {
                 restaurant_id: Number(location), label: label.trim(), amount: amount.trim(), description: description.trim() || null,
-                incurred_by: incurredBy.trim(), receipt_photo: receiptPhoto,
+                incurred_by: incurredBy.trim(), spend_method: spendMethod, receipt_photo: receiptPhoto,
             };
             const result = report ? await api.resubmitExpenseReport(report.id, payload) : await api.submitExpenseReport(payload);
             if (result.receipt_error) {
@@ -75,7 +78,7 @@ const LogExpenseModal = ({ locationLabels, report, onClose, onSaved }: { locatio
             submitLabel={savedReport ? "Done" : report ? report.status === "rejected" ? "Resubmit for review" : "Save changes" : "Submit for review"}
             dismissLabel={savedReport ? "Close" : "Cancel"}
             isSubmitting={isSubmitting || photoBusy}
-            isSubmitDisabled={!location || !label.trim() || !amount.trim() || !incurredBy.trim()}
+            isSubmitDisabled={!location || !label.trim() || !amount.trim() || !incurredBy.trim() || !spendMethod}
             error={error}
             onSubmit={submit}
         >
@@ -99,6 +102,16 @@ const LogExpenseModal = ({ locationLabels, report, onClose, onSaved }: { locatio
             <Input
                 label="Amount (₹)" value={amount} onChange={setAmount} inputMode="decimal" isRequired
                 isDisabled={fieldsDisabled} isInvalid={Boolean(fieldErrors.amount)} hint={fieldErrors.amount}
+            />
+            <NativeSelect
+                label="Spend method"
+                value={spendMethod}
+                options={[{ value: "", label: "Choose a spend method" }, ...Object.entries(spendLabels).map(([value, label]) => ({ value, label }))]}
+                onChange={(event) => setSpendMethod(event.currentTarget.value as PaymentMethod | "")}
+                disabled={fieldsDisabled}
+                required
+                aria-invalid={Boolean(fieldErrors.spend_method)}
+                hint={fieldErrors.spend_method}
             />
             {savedReport && <p role="status" className="text-sm text-secondary">Expense saved. You can retry the receipt upload here or attach a photo from the expense later.</p>}
             <ExpensePhotoInput value={receiptPhoto} onChange={(value) => { setReceiptPhoto(value); setReceiptError(undefined); }} disabled={isSubmitting} onBusyChange={setPhotoBusy}
@@ -131,7 +144,7 @@ const ExpenseStatusModal = ({ report, status, onClose, onSaved }: ExpenseDecisio
     const [error, setError] = useState<string>();
     const [reason, setReason] = useState("");
     const [isSubmitting, setIsSubmitting] = useState(false);
-    const action = decisionLabels[status];
+    const action = status === "approved" && report.spend_method === "cash" ? "Approve and mark reimbursed" : decisionLabels[status];
 
     const submit = async () => {
         if (isSubmitting) return;
@@ -163,6 +176,9 @@ const ExpenseStatusModal = ({ report, status, onClose, onSaved }: ExpenseDecisio
             {status === "rejected" && (
                 <TextArea label="Rejection reason (optional)" value={reason} onChange={setReason} rows={3} maxLength={1000} isDisabled={isSubmitting} />
             )}
+            {status === "approved" && <p className="text-sm text-secondary">{report.spend_method === "cash"
+                ? "Approving this Cash expense immediately marks it Reimbursed and counts it as Cash outflow."
+                : "This expense will stay Approved until reimbursement is recorded later."}</p>}
             {status === "reimbursed" && <p className="text-sm text-secondary">Confirm after the submitter has received the reimbursement.</p>}
         </FormModal>
     );
@@ -205,7 +221,7 @@ export const ExpenseReports = ({
     const { data, error, isLoading, reload } = useAsync(loadExpenses, [effectiveRestaurant, effectiveRange.start, effectiveRange.before, page, status, filters.search, filters.amountFrom, filters.amountTo, filters.submittedBy]);
     const reports = data?.reports;
     const historyValue = (field: string, value: string | null) =>
-        value === null ? "—" : field === "restaurant_id" ? locationLabels.get(Number(value)) ?? "Unavailable restaurant" : value;
+        value === null ? "—" : field === "restaurant_id" ? locationLabels.get(Number(value)) ?? "Unavailable restaurant" : field === "spend_method" ? spendLabels[value as PaymentMethod] ?? value : value;
     const [isLogging, setIsLogging] = useState(false);
     const [editing, setEditing] = useState<ExpenseReport>();
     const [selected, setSelected] = useState<ExpenseDecision>();
@@ -291,10 +307,11 @@ export const ExpenseReports = ({
                                                 {locationLabels.get(report.restaurant_id) ?? `Restaurant #${report.restaurant_id}`} · {report.incurred_by ?? report.submitted_by}
                                             </span>
                                         </span>
-                                        <span className="text-sm font-semibold text-primary tabular-nums">{formatRupees(report.amount)}</span>
+                                        <span className="text-sm font-semibold text-primary tabular-nums">{formatRupees(report.amount)} · {spendLabels[report.spend_method]}</span>
                                         <Badge size="sm" color={statuses[report.status].color}>{statuses[report.status].label}</Badge>
                                         <ChevronRight className="size-4 text-fg-quaternary group-open:rotate-90" aria-hidden="true" />
                                     </summary>
+                                    <p className="px-4 pb-3 text-sm text-secondary">Spend method: {spendLabels[report.spend_method]}</p>
                                     {(report.description || report.rejection_reason) && (
                                         <dl className="space-y-2 px-4 pb-4 text-sm">
                                             {report.description && (

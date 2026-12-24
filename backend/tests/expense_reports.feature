@@ -1,7 +1,7 @@
 @expenses
 Feature: Submit and reimburse restaurant expense reports
   Admins and captains log expenses they paid for a restaurant. Each report
-  records the restaurant, an expense label, the amount, and who submitted it.
+  records the restaurant, an expense label, the amount, spend method, and submitter.
   A receipt photo is optional.
   Admins review reports from the invoice list in Accounting.
   Accounting summarizes customer collections, expense reimbursements, and net
@@ -73,7 +73,7 @@ Feature: Submit and reimburse restaurant expense reports
     Then each gets 20 reports per page from the reports they can see, newest first
 
   Scenario Outline: An admin approves a report and records its reimbursement
-    Given <submitter> submitted an expense of 450.00 that is In review
+    Given <submitter> submitted a Card expense of 450.00 that is In review
     When a different signed-in admin reviews and approves the report from Accounting
     Then the report is Approved
     And the report records who approved it and when
@@ -148,12 +148,17 @@ Feature: Submit and reimburse restaurant expense reports
       | Card      | 100.00 |
       | UPI       | 150.00 |
       | Total     | 700.00 |
-    And the Outflow block shows a single Expenses total of 70.00
+    And the Outflow block shows
+      | component | amount |
+      | Cash      | 0.00   |
+      | Card      | 70.00  |
+      | UPI       | 0.00   |
+      | Total     | 70.00  |
     And one Net block shows 630.00, calculated as total inflow minus total outflow
 
   Scenario: Count an expense in Accounting outflow once reimbursement is recorded
     Given recorded customer payments total 1000.00
-    And the only expense report is for 450.00 and is In review
+    And the only expense report is for 450.00 paid by Card and is In review
     When an admin opens Accounting
     Then Expenses shows 0.00 and Net shows 1000.00
     When the admin approves the report
@@ -244,3 +249,118 @@ Feature: Submit and reimburse restaurant expense reports
     When its values are corrected but a replacement receipt upload fails
     Then the corrected values are saved and the existing receipt is preserved
     And the history records the value changes without a successful receipt action
+
+  # Spend-method entry, approval, reporting, and migration requirements.
+  Scenario Outline: Log and display one spend method
+    Given a signed-in admin or captain can log expenses for Riverside
+    When they submit a valid expense with spend method <method>
+    Then the report is In review and records spend method <method>
+    And its list entry, details, and correction form show <method>
+
+    Examples:
+      | method |
+      | Cash   |
+      | Card   |
+      | UPI    |
+
+  Scenario Outline: Require a supported spend method
+    Given all other expense fields are valid
+    When a create or value-edit request supplies <method>
+    Then the request returns a spend-method validation error
+    And no expense values or status are changed
+
+    Examples:
+      | method               |
+      | no spend method      |
+      | an unsupported value |
+
+  Scenario: Correct a spend method before approval
+    Given an expense is In review or Rejected with spend method Card
+    When its submitter or an admin corrects the method to UPI
+    Then the same report is In review with spend method UPI
+    And edit history records Card changing to UPI with the editing account and time
+    And the original submitter and submission time are preserved
+
+  Scenario: Cash approval immediately records reimbursement
+    Given a Cash expense of 40.00 is In review
+    When an admin approves it
+    Then approval and reimbursement are recorded atomically
+    And the report finishes as Reimbursed
+    And both actions record that admin and the approval timestamp
+    And Cash expense outflow increases by 40.00 on that local day
+    And no separate reimbursement action is available
+
+  Scenario Outline: Card and UPI await later reimbursement
+    Given a <method> expense of 20.00 is In review
+    When an admin approves it
+    Then the report is Approved with no reimbursement attribution
+    And it contributes no expense outflow
+    When an admin later records reimbursement
+    Then the report is Reimbursed with the reimbursement admin and timestamp
+    And <method> expense outflow increases by 20.00 on the reimbursement day
+
+    Examples:
+      | method |
+      | Card   |
+      | UPI    |
+
+  Scenario: Preserve authorization and prevent duplicate outflow
+    Given Cash, Card, and UPI expense reports exist
+    Then captains cannot approve or reimburse any of them
+    And rejected reports contribute no outflow
+    And repeated or concurrent approval or reimbursement cannot count an expense twice
+    And successful action attribution is preserved on retries
+
+  Scenario: End the inflow and expense summary with net for each method
+    Given the selected location and dates have customer inflow of 450.00 Cash, 100.00 Card, and 150.00 UPI
+    And reimbursed expenses are 40.00 Cash, 20.00 Card, and 10.00 UPI
+    And other reports are In review, Approved, or Rejected
+    When an admin opens Accounting with all payment methods selected
+    Then the Cash flow panel shows these method rows and a Total footer
+      | Method | Inflow | Expenses | Net    |
+      | Cash   | 450.00 | 40.00    | 410.00 |
+      | Card   | 100.00 | 20.00    | 80.00  |
+      | UPI    | 150.00 | 10.00    | 140.00 |
+      | Total  | 700.00 | 70.00    | 630.00 |
+    And reports not yet reimbursed contribute no outflow
+    And expenses do not alter customer inflow
+
+  Scenario: Show zero values and negative net by method
+    Given there are no customer payments
+    And the only reimbursed expense is 85.00 UPI
+    When an admin opens Accounting
+    Then Inflow shows 0.00 for Cash, Card, UPI, and Total
+    And Expenses / Outflow shows 0.00 Cash, 0.00 Card, 85.00 UPI, and 85.00 Total
+    And Net shows 0.00 Cash, 0.00 Card, -85.00 UPI, and -85.00 Total
+
+  Scenario: Apply location and date filters across all matching records
+    Given reports and invoice payments exist at multiple locations and on multiple dates
+    And a Cash expense was submitted yesterday and approved today
+    When an admin filters Accounting to that expense's location and today
+    Then its amount appears under Cash expense outflow today
+    And invoices use checkout time and Card or UPI outflow uses reimbursement time
+    And every summary board uses all matching records across every page
+    And changing the record type changes only the list
+
+  Scenario: Preserve the invoice payment-method filter scope
+    Given invoice inflow and reimbursed expenses exist for all three methods
+    When an admin selects the Cash invoice payment-method filter
+    Then invoice rows and inflow are filtered to Cash
+    And expense outflow retains all three spend methods
+    And each displayed net equals its displayed inflow minus its displayed outflow
+
+  Scenario: Default older expenses to Cash while preserving history
+    Given older expenses have no recorded spend method
+    When the spend-method migration runs
+    Then every older expense without a method records Cash
+    And existing statuses, timestamps, edit history, receipts, and amounts are preserved
+    And older Approved reports remain Approved with manual reimbursement available
+    And older Reimbursed reports count under Cash on their original reimbursement dates
+    And the backfill does not create staff edit entries
+
+  Scenario: Repeat the spend-method migration safely
+    Given the spend-method migration has run before
+    And some expenses now record Card or UPI
+    When the migration runs again
+    Then recorded Cash, Card, and UPI methods are preserved
+    And no report is automatically reimbursed by migration

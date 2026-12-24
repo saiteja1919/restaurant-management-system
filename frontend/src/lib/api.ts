@@ -201,7 +201,7 @@ interface AccountingPage {
 }
 
 export type ExpenseStatus = "in_review" | "approved" | "reimbursed" | "rejected";
-export type ExpenseReportInput = { restaurant_id: number; label: string; amount: string; incurred_by: string; description?: string | null; receipt_photo?: string | null };
+export type ExpenseReportInput = { restaurant_id: number; label: string; amount: string; incurred_by: string; spend_method: PaymentMethod; description?: string | null; receipt_photo?: string | null };
 export type ExpenseReport = Omit<ExpenseReportInput, "incurred_by"> & {
     incurred_by: string | null;
     history: { id: number; actor_name: string; actor_user_id: number; edited_at: string; changes: Record<string, [string | null, string | null]>; receipt_action: string | null }[];
@@ -228,8 +228,9 @@ interface ExpenseReportPage {
 
 export interface AccountingSummary {
     inflow: Record<PaymentMethod | "total", string>;
-    outflow: { expenses: string };
+    outflow: Record<PaymentMethod | "total" | "expenses", string>;
     net: string;
+    net_by_method: Record<PaymentMethod | "total", string>;
 }
 
 export interface AccountingScope {

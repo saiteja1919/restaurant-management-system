@@ -2,7 +2,7 @@
 
 Admins log expenses in **Accounting → Invoices and expenses**. Captains log expenses in
 **My expenses** for their assigned restaurants and see their own reports there.
-Each report records its restaurant, label, amount, submitter, and submission time.
+Each report records its restaurant, label, amount, spend method, submitter, and submission time.
 Staff can add an optional description when they log an expense.
 The **Expense reports** and **My expenses** views show 20 matching reports per page,
 newest first. Their filters cover restaurant, status, report date, amount range,
@@ -15,21 +15,139 @@ the expense reports counted as outflow in the net calculation. The separate
 
 Reports start **In review**. An admin can open a report from **Expense reports** and
 approve or reject it. Rejected reports stay visible with the decision and
-contribute no outflow. After the submitter has been paid for an approved
-expense, an admin marks the report **Reimbursed**. The report records the
+contribute no outflow. Approving Cash immediately marks it **Reimbursed**. Card
+and UPI stay **Approved** until an admin records reimbursement after the
+submitter is paid. The report records the
 admin and timestamp for each decision or reimbursement.
 Admins can include an optional reason when rejecting an expense. Captains
 can read the reason on their rejected report, choose **Edit and resubmit**, and correct the same record for another review.
 
-Accounting shows Cash, Card, UPI, and Total under **Inflow**. **Outflow** shows
-one Expenses total from reimbursed reports. **Net** subtracts that total from
-customer inflow. The location and date filters apply to the totals and accounting
+Accounting shows one **Cash flow** panel with Cash, Card, and UPI rows,
+**Inflow**, **Expenses**, and **Net** columns, and a **Total** footer. Net subtracts reimbursed expense outflow from
+customer inflow for each method and overall. The location and date filters apply to the totals and accounting
 records. The record type filter shows invoices, expenses, or both.
 Reimbursed expenses use their reimbursement date. Reports in review, approved
 reports, and rejected reports use their submission date. Date filters use local
 midnight and include the full end date.
 
 See the [expense report scenarios](../backend/tests/expense_reports.feature).
+
+## Spend methods and dashboard analytics
+
+### Log the spend method
+
+Every new expense must record exactly one **Spend method**: **Cash**, **Card**, or
+**UPI** (`cash`, `card`, or `upi` in the API). Card and UPI are separate choices,
+not a combined option. The method describes how the expense was originally paid.
+Missing or unsupported methods must produce a field validation error. Split
+expense payments are not supported.
+
+Admins and captains select the method when logging an expense. Expense lists,
+expanded details, and prefilled correction forms display it. The submitter or an
+admin can correct the method while a report is In review or Rejected, under the
+existing edit/resubmission permissions. Changes appear in edit history. Approved
+and Reimbursed reports remain locked against value changes.
+
+### Approval and reimbursement
+
+| Spend method | Admin approval result | Later action | Accounting outflow date |
+| :--- | :--- | :--- | :--- |
+| Cash | Records approval and immediately marks the report Reimbursed | None | Approval time, also recorded as reimbursement time |
+| Card | Approved | Admin records reimbursement after the submitter is paid | Recorded reimbursement time |
+| UPI | Approved | Admin records reimbursement after the submitter is paid | Recorded reimbursement time |
+
+Cash follows In review → Approved → Reimbursed in one atomic approval action;
+there is no separate manual reimbursement step or lasting Approved state. Record
+the approving admin and timestamp for both approval and automatic reimbursement.
+The UI explains this outcome before approval and shows Reimbursed afterward.
+Card and UPI stay Approved until an admin explicitly records reimbursement.
+
+Rejecting any method creates no outflow. Captains cannot approve or reimburse
+reports. Repeated or concurrent approval/reimbursement requests must never create
+a second outflow or replace the original approval/reimbursement attribution.
+
+### Dashboard totals and final net
+
+The Accounting dashboard uses one **Cash flow** panel. Its header highlights the
+overall net. On larger screens, a table shows Cash, Card, and UPI rows with
+**Inflow**, **Expenses**, and **Net** columns and a separated **Total** footer.
+The Net column has a subtle background and stronger text; negative net amounts
+are red. On mobile, each method becomes a compact row with its three labeled
+amounts underneath. A note explains: “Expenses include reimbursed reports.”
+Expense totals include only Reimbursed
+reports: Cash enters outflow immediately on approval; Card and UPI enter only
+when their later reimbursement is recorded. In review, Approved, and Rejected
+reports contribute no outflow. Customer inflow remains unchanged by expenses.
+
+Outflow is attributed to the expense's original spend method. The
+method used to reimburse the submitter is a separate, still-deferred field; these
+figures therefore describe net by spend method, not reconciled bank balances.
+
+For each method, **net = customer inflow − reimbursed expense outflow**. Each
+Total is the sum of its three methods; total net also equals total inflow minus
+total outflow. Show zero values and allow negative nets.
+
+Example of the summary:
+
+| Method | Inflow | Expenses | Net |
+| :--- | ---: | ---: | ---: |
+| Cash | 450.00 | 40.00 | 410.00 |
+| Card | 100.00 | 20.00 | 80.00 |
+| UPI | 150.00 | 10.00 | 140.00 |
+| **Total** | **700.00** | **70.00** | **630.00** |
+
+Apply the same selected location and local date range to the panel, across all
+matching records rather than only the visible page. Preserve the current date
+rules: invoices use checkout time, reimbursed expenses use reimbursement time,
+and other expense statuses use submission time for list filtering. A cash
+expense approved on a later day contributes outflow on that approval day.
+
+Record type filters the list only. The existing invoice payment-method filter
+continues to filter invoice rows and inflow only; it does not filter expense
+outflow. Net uses the inflow and outflow actually displayed. A single-method
+invoice filter can therefore leave negative nets under other methods. The
+unfiltered summary shows the complete three-method comparison above.
+
+### Migration policy: older expenses default to Cash
+
+Backfill every existing expense with no spend method to **Cash**, regardless of
+status. This is an agreed migration assumption, not evidence of the original
+payment method. Preserve existing statuses, amounts, submission and decision
+attribution, reimbursement timestamps, receipts, and edit history.
+
+Do not automatically reimburse older Approved reports during migration. They
+remain Approved and can use the existing manual reimbursement action. Cash
+approval automatically reimburses reports approved after rollout. Existing
+Reimbursed expenses count under Cash on their original reimbursement dates;
+reports in other statuses still contribute no outflow. Re-running the migration
+must preserve methods already recorded, including Card and UPI.
+
+### Database changes
+
+The `expense_reports` table includes **`spend_method`**, a non-null string with a
+Cash database default and a check constraint allowing only `cash`, `card`, and
+`upi`. The default supports backfilling old rows; new create/value-edit API
+requests still require an explicit valid method. Apply the same column and
+constraint to fresh databases and existing SQLite/PostgreSQL databases. The
+migration must be safe to repeat and must never overwrite an existing method.
+
+Reuse `approved_by_user_id`, `approved_at`, `reimbursed_by_user_id`,
+`reimbursed_at`, and the existing status values. Cash approvals set both
+sets of attribution fields and status Reimbursed in one transaction; Card and
+UPI retain the two-step flow. No new status or reimbursement table is needed.
+
+Reuse the JSON `changes` column in `expense_edits` for spend-method before/after
+values. The migration does not rewrite old edit entries or create staff edit
+entries for the bulk backfill. Receipt and customer payment tables need no
+schema changes. Compute per-method outflow and net from existing amounts and
+statuses; do not store dashboard totals or net balances in new columns/tables.
+
+`GET /accounting/summary` returns method breakdowns (`cash`, `card`, `upi`,
+`total`) in `inflow`, `outflow`, and `net_by_method`. For compatibility, it also
+retains `outflow.expenses` as an alias of `outflow.total` and the overall `net`
+string. Calculations use exact integer paise across all matching records.
+
+See the [expense acceptance scenarios](../backend/tests/expense_reports.feature).
 
 ## Pending
 

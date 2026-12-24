@@ -1,3 +1,4 @@
+import base64
 import json
 import re
 from datetime import UTC, datetime, timedelta
@@ -190,6 +191,10 @@ CAPTAIN_ROUTES = {
 
 CAPTAIN_SCOPED_ROUTES = {
     ("get", "/expense-reports/{report_id}"),
+    ("put", "/expense-reports/{report_id}"),
+    ("get", "/expense-reports/{report_id}/receipt"),
+    ("put", "/expense-reports/{report_id}/receipt"),
+    ("delete", "/expense-reports/{report_id}/receipt"),
     ("get", "/restaurants/{restaurant_id}/tables"),
     ("post", "/restaurants/{restaurant_id}/orders"),
     ("get", "/restaurants/{restaurant_id}/orders"),
@@ -230,6 +235,11 @@ def test_every_route_needs_a_token_and_captains_only_reach_their_own(client, ano
     for method, path in routes:
         url = re.sub(r"\{[^}]+\}", "1", path)
         body = {} if method == "get" else {"json": {}}
+        if (method, path) == ("put", "/expense-reports/{report_id}"):
+            body = {"json": {"restaurant_id": 1, "label": "Supplies", "amount": "25.00", "incurred_by": "Ravi", "spend_method": "cash"}}
+        elif (method, path) == ("put", "/expense-reports/{report_id}/receipt"):
+            photo = "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xfftest\xff\xd9").decode()
+            body = {"json": {"receipt_photo": photo}}
         assert anonymous.request(method, url, **body).status_code == 401, (method, path)
         if (method, path) in CAPTAIN_SCOPED_ROUTES:
             assert captain.request(method, url, **body).status_code == 404, (method, path)

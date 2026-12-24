@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime
-from sqlite3 import connect
+from sqlite3 import IntegrityError, connect
 from threading import Barrier
 
 import pytest
@@ -69,8 +69,8 @@ def staff(client, sign_in, restaurants):
     return add_staff
 
 
-def submit(actor, restaurant, amount="450.00", label="Cleaning supplies"):
-    response = actor.post("/expense-reports", json={"incurred_by": "Ravi", "restaurant_id": restaurant, "label": label, "amount": amount})
+def submit(actor, restaurant, amount="450.00", label="Cleaning supplies", method="card"):
+    response = actor.post("/expense-reports", json={"incurred_by": "Ravi", "restaurant_id": restaurant, "label": label, "amount": amount, "spend_method": method})
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -130,6 +130,7 @@ def report_in_review(report):
 
 
 @given(parsers.parse("{submitter} submitted an expense of 450.00 that is In review"), target_fixture="submission")
+@given(parsers.parse("{submitter} submitted a Card expense of 450.00 that is In review"), target_fixture="submission")
 def in_review_report(staff, restaurants, submitter):
     actor = staff("ravi", submitter.split()[-1])
     return actor, submit(actor, restaurants["Riverside"])
@@ -212,7 +213,7 @@ def rejection_has_no_outflow(client):
 @given("a captain submitted an expense with a description", target_fixture="described_expense")
 def submit_described_expense(staff, restaurants):
     actor = staff("ravi", "captain")
-    response = actor.post("/expense-reports", json={"incurred_by": "Ravi",
+    response = actor.post("/expense-reports", json={"spend_method": "card", "incurred_by": "Ravi",
         "restaurant_id": restaurants["Riverside"], "label": "Supplies", "amount": "450.00",
         "description": "  Cleaning supplies for the kitchen.  ",
     })
@@ -243,7 +244,7 @@ def see_expense_notes(described_expense):
 @then("the captain can correct and resubmit the same expense for review")
 def resubmit_corrected_expense(described_expense):
     actor, report = described_expense
-    response = actor.put(f"/expense-reports/{report['id']}", json={"incurred_by": "Ravi",
+    response = actor.put(f"/expense-reports/{report['id']}", json={"spend_method": "card", "incurred_by": "Ravi",
         "restaurant_id": report["restaurant_id"], "label": "Cleaning supplies", "amount": "425.00",
         "description": "Corrected amount for kitchen supplies",
     })
@@ -326,9 +327,9 @@ def accounting_inflow(cash_flow, datatable):
     assert cash_flow["inflow"] == {component.lower(): amount for component, amount in datatable[1:]}
 
 
-@then("the Outflow block shows a single Expenses total of 70.00")
-def accounting_outflow(cash_flow):
-    assert cash_flow["outflow"] == {"expenses": "70.00"}
+@then("the Outflow block shows")
+def accounting_outflow(cash_flow, datatable):
+    assert {key.lower(): amount for key, amount in datatable[1:]} == {key: value for key, value in cash_flow["outflow"].items() if key != "expenses"}
 
 
 @then("one Net block shows 630.00, calculated as total inflow minus total outflow")
@@ -373,7 +374,7 @@ def verify_expense_pages(expense_pages, pagination_expenses):
     ("amount", "0.00"), ("amount", "-1"), ("amount", "1.001"), ("amount", "9" * 30),
 ])
 def test_expense_validation(client, restaurants, field, value):
-    payload = {"incurred_by": "Ravi", "restaurant_id": restaurants["Riverside"], "label": "Cleaning supplies", "amount": "450.00"}
+    payload = {"spend_method": "card", "incurred_by": "Ravi", "restaurant_id": restaurants["Riverside"], "label": "Cleaning supplies", "amount": "450.00"}
     if value is None:
         payload.pop(field)
     else:
@@ -388,7 +389,7 @@ def test_report_visibility_and_permissions(client, restaurants, staff):
     ravi = staff("ravi", "captain")
     priya = staff("priya", "captain")
     riverside, hilltop = restaurants["Riverside"], restaurants["Hilltop"]
-    assert ravi.post("/expense-reports", json={"incurred_by": "Ravi",
+    assert ravi.post("/expense-reports", json={"spend_method": "card", "incurred_by": "Ravi",
         "restaurant_id": hilltop, "label": "Taxi", "amount": "25.00",
     }).status_code == 404
     own = submit(ravi, riverside)
@@ -433,7 +434,7 @@ def test_status_filters_expense_reports_before_pagination(client, restaurants):
 def test_amount_and_text_filters_apply_before_pagination(client, restaurants):
     location = restaurants["Riverside"]
     older = submit(client, location, "100.00", "Cleaning supplies")
-    response = client.post("/expense-reports", json={"incurred_by": "Ravi",
+    response = client.post("/expense-reports", json={"spend_method": "card", "incurred_by": "Ravi",
         "restaurant_id": location, "label": "Equipment", "description": "CLEANING tools", "amount": "150.00",
     })
     assert response.status_code == 201, response.text
@@ -462,8 +463,9 @@ def test_invalid_amount_range_returns_validation_error(client, filters):
 def test_reimbursement_counts_once_and_can_make_net_negative(client, restaurants):
     assert summary(client) == {
         "inflow": {"cash": "0.00", "card": "0.00", "upi": "0.00", "total": "0.00"},
-        "outflow": {"expenses": "0.00"},
+        "outflow": {"cash": "0.00", "card": "0.00", "upi": "0.00", "total": "0.00", "expenses": "0.00"},
         "net": "0.00",
+        "net_by_method": {"cash": "0.00", "card": "0.00", "upi": "0.00", "total": "0.00"},
     }
     report = submit(client, restaurants["Riverside"], "85.15")
     change_status(client, report, "reimbursed", expected=409)
@@ -531,8 +533,9 @@ def test_location_and_date_filter_expense_reports_and_cash_flow(client, restaura
     assert first["has_more"] is True and second["has_more"] is False
     assert summary(client, **filters) == {
         "inflow": {"cash": "100.00", "card": "0.00", "upi": "0.00", "total": "100.00"},
-        "outflow": {"expenses": "30.00"},
+        "outflow": {"cash": "0.00", "card": "30.00", "upi": "0.00", "total": "30.00", "expenses": "30.00"},
         "net": "70.00",
+        "net_by_method": {"cash": "100.00", "card": "-30.00", "upi": "0.00", "total": "70.00"},
     }
     method_totals = summary(client, **filters, method="upi")
     assert method_totals["inflow"]["total"] == "0.00"
@@ -542,3 +545,169 @@ def test_location_and_date_filter_expense_reports_and_cash_flow(client, restaura
     inverted = {**filters, "date_from": filters["date_before"]}
     assert client.get("/expense-reports", params=inverted).status_code == 422
     assert client.get("/accounting/summary", params=inverted).status_code == 422
+
+
+@pytest.mark.parametrize("method", ["cash", "card", "upi"])
+def test_spend_method_controls_reimbursement(client, restaurants, method):
+    report = submit(client, restaurants["Riverside"], "40.25", method=method)
+    assert report["spend_method"] == method
+    assert report["status"] == "in_review"
+    approved = change_status(client, report, "approved")
+    if method == "cash":
+        assert approved["status"] == "reimbursed"
+        assert approved["approved_at"] == approved["reimbursed_at"]
+        assert approved["approved_by_user_id"] == approved["reimbursed_by_user_id"]
+        change_status(client, report, "reimbursed", expected=409)
+    else:
+        assert approved["status"] == "approved"
+        assert approved["reimbursed_at"] is None
+        assert approved["reimbursed_by_user_id"] is None
+        assert summary(client)["outflow"][method] == "0.00"
+        change_status(client, report, "reimbursed")
+    change_status(client, report, "approved", expected=409)
+    saved = report_details(client, report)
+    assert saved["approved_at"] == approved["approved_at"]
+    assert saved["status"] == "reimbursed"
+    totals = summary(client)
+    assert totals["outflow"][method] == "40.25"
+    assert totals["outflow"]["total"] == "40.25"
+    assert totals["net_by_method"][method] == "-40.25"
+    assert totals["net_by_method"]["total"] == totals["net"] == "-40.25"
+
+
+@pytest.mark.parametrize("method", [None, "", "cheque", "Cash", ["cash", "upi"]])
+def test_require_spend_method_on_create_and_edit(client, restaurants, method):
+    report = submit(client, restaurants["Riverside"], method="upi")
+    payload = {"restaurant_id": report["restaurant_id"], "incurred_by": "Ravi", "label": "Supplies", "amount": "25"}
+    if method is not None:
+        payload["spend_method"] = method
+    for response in (client.post("/expense-reports", json=payload),
+                     client.put(f"/expense-reports/{report['id']}", json=payload)):
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"][0]["loc"] == ["body", "spend_method"]
+    assert len(get_expense_page(client)["reports"]) == 1
+    assert report_details(client, report)["spend_method"] == "upi"
+
+
+@pytest.mark.parametrize("status", ["in_review", "rejected"])
+def test_correct_spend_method_and_audit_before_approval(client, restaurants, status):
+    report = submit(client, restaurants["Riverside"], method="card")
+    if status == "rejected":
+        change_status(client, report, "rejected")
+    payload = {"restaurant_id": report["restaurant_id"], "incurred_by": "Ravi", "label": report["label"],
+               "amount": report["amount"], "spend_method": "cash"}
+    response = client.put(f"/expense-reports/{report['id']}", json=payload)
+    assert response.status_code == 200, response.text
+    edited = response.json()
+    assert edited["status"] == "in_review"
+    assert edited["submitted_at"] == report["submitted_at"]
+    assert edited["submitted_by_user_id"] == report["submitted_by_user_id"]
+    assert edited["history"][-1]["changes"]["spend_method"] == ["card", "cash"]
+    assert edited["history"][-1]["actor_user_id"] == client.get("/auth/me").json()["id"]
+    approved = change_status(client, report, "approved")
+    assert approved["status"] == "reimbursed"
+    assert client.put(f"/expense-reports/{report['id']}", json={**payload, "spend_method": "upi"}).status_code == 409
+
+
+def test_concurrent_cash_approvals_count_once(client, restaurants):
+    report = submit(client, restaurants["Riverside"], "15.25", method="cash")
+    start = Barrier(2, timeout=10)
+
+    def approve():
+        start.wait()
+        return client.patch(f"/expense-reports/{report['id']}/status", json={"status": "approved"})
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        requests = [workers.submit(approve) for _ in range(2)]
+        responses = [request.result() for request in requests]
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    saved = report_details(client, report)
+    winner = next(response.json() for response in responses if response.status_code == 200)
+    assert saved["reimbursed_at"] == saved["approved_at"] == winner["approved_at"]
+    assert summary(client)["outflow"]["cash"] == "15.25"
+
+
+def test_per_method_summary_and_invoice_filter_scope(client, restaurants, checkout_invoice):
+    location = restaurants["Riverside"]
+    for method, inflow, outflow in [("cash", "450", "40"), ("card", "100", "20"), ("upi", "150", "10")]:
+        order = checkout_invoice(location, inflow)
+        assert client.post(f"/orders/{order}/payment", json={"method": method, "amount": inflow}).status_code == 200
+        report = submit(client, location, outflow, method=method)
+        change_status(client, report, "approved")
+        if method != "cash":
+            change_status(client, report, "reimbursed")
+        submit(client, location, "100", method=method)  # In review contributes nothing.
+        rejected = submit(client, location, "100", method=method)
+        change_status(client, rejected, "rejected")
+        if method != "cash":
+            pending = submit(client, location, "100", method=method)
+            change_status(client, pending, "approved")
+    totals = summary(client)
+    assert totals["inflow"] == {"cash": "450.00", "card": "100.00", "upi": "150.00", "total": "700.00"}
+    assert totals["outflow"] == {"cash": "40.00", "card": "20.00", "upi": "10.00", "total": "70.00", "expenses": "70.00"}
+    assert totals["net_by_method"] == {"cash": "410.00", "card": "80.00", "upi": "140.00", "total": "630.00"}
+    filtered = summary(client, method="cash")
+    assert filtered["outflow"] == totals["outflow"]
+    assert filtered["net_by_method"] == {"cash": "410.00", "card": "-20.00", "upi": "-10.00", "total": "380.00"}
+
+
+def test_cash_outflow_uses_approval_day_not_submission_day(client, restaurants, tmp_path):
+    report = submit(client, restaurants["Riverside"], "5.00", method="cash")
+    with closing(connect(tmp_path / "restaurants.sqlite3")) as db, db:
+        db.execute("UPDATE expense_reports SET submitted_at = '2020-01-01 00:00:00' WHERE id = ?", (report["id"],))
+    approved = change_status(client, report, "approved")
+    assert summary(client, date_from=approved["reimbursed_at"])["outflow"]["cash"] == "5.00"
+    assert summary(client, date_before=approved["reimbursed_at"])["outflow"]["cash"] == "0.00"
+
+
+def test_older_approved_cash_can_still_be_manually_reimbursed(client, restaurants, tmp_path):
+    report = submit(client, restaurants["Riverside"], "25.00", method="cash")
+    admin_id = client.get("/auth/me").json()["id"]
+    # Represents an Approved expense retained by the legacy migration.
+    with closing(connect(tmp_path / "restaurants.sqlite3")) as db, db:
+        db.execute("UPDATE expense_reports SET status='approved', approved_by_user_id=?, approved_at='2020-01-01 00:00:00' WHERE id=?", (admin_id, report["id"]))
+    assert summary(client)["outflow"]["cash"] == "0.00"
+    reimbursed = change_status(client, report, "reimbursed")
+    assert reimbursed["status"] == "reimbursed"
+    assert reimbursed["approved_at"].startswith("2020-01-01")
+    assert reimbursed["reimbursed_by_user_id"] == admin_id
+    assert summary(client)["outflow"]["cash"] == "25.00"
+
+
+def test_legacy_spend_method_migration_defaults_cash_and_preserves_state(tmp_path, monkeypatch):
+    from expenses import migrate_expense_reports
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "restaurants.sqlite3"
+    with closing(connect(path)) as db, db:
+        db.execute("CREATE TABLE expense_reports (id INTEGER PRIMARY KEY, status TEXT NOT NULL, amount_paise BIGINT, approved_at DATETIME, reimbursed_at DATETIME)")
+        db.executemany("INSERT INTO expense_reports VALUES (?, ?, ?, ?, ?)", [
+            (1, "approved", 5000, "2020-01-01", None),
+            (2, "reimbursed", 7500, "2020-01-01", "2020-01-02"),
+            (3, "in_review", 2500, None, None),
+        ])
+    with TestClient(app) as running:
+        with closing(connect(path)) as db:
+            assert db.execute("SELECT spend_method FROM expense_reports ORDER BY id").fetchall() == [("cash",)] * 3
+            before = db.execute("SELECT id, status, amount_paise, approved_at, reimbursed_at FROM expense_reports ORDER BY id").fetchall()
+            assert before == [(1, "approved", 5000, "2020-01-01", None), (2, "reimbursed", 7500, "2020-01-01", "2020-01-02"), (3, "in_review", 2500, None, None)]
+        with closing(connect(path)) as db, db:
+            db.execute("UPDATE expense_reports SET spend_method='upi' WHERE id=2")
+            db.execute("UPDATE expense_reports SET spend_method='card' WHERE id=3")
+        repository = running.app_state["expense_repository"]
+        for _ in range(2):
+            migrate_expense_reports(repository._engine)
+        with closing(connect(path)) as db:
+            assert db.execute("SELECT spend_method FROM expense_reports ORDER BY id").fetchall() == [("cash",), ("upi",), ("card",)]
+            assert db.execute("SELECT id, status, amount_paise, approved_at, reimbursed_at FROM expense_reports ORDER BY id").fetchall() == before
+            assert db.execute("SELECT COUNT(*) FROM expense_edits").fetchone() == (0,)
+        for value in ("cheque", None):
+            with closing(connect(path)) as db, pytest.raises(IntegrityError, match="CHECK constraint failed|NOT NULL constraint failed"):
+                db.execute("UPDATE expense_reports SET spend_method=? WHERE id=1", (value,))
+
+
+def test_fresh_database_enforces_spend_method_constraint(client, tmp_path):
+    with closing(connect(tmp_path / "restaurants.sqlite3")) as db:
+        sql = db.execute("SELECT sql FROM sqlite_master WHERE name='expense_reports'").fetchone()[0]
+        assert "ck_expense_spend_method" in sql
+        with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+            db.execute("INSERT INTO expense_reports (restaurant_id,label,amount_paise,status,submitted_by_user_id,submitted_at,spend_method) VALUES (1,'test',100,'in_review',1,'2020-01-01','cheque')")

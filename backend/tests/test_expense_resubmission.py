@@ -32,7 +32,7 @@ def location_and_staff(client, sign_in):
 
 
 def payload(location):
-    return {"incurred_by": "Ravi", "restaurant_id": location, "label": "Milk", "amount": "50.00"}
+    return {"spend_method": "card", "incurred_by": "Ravi", "restaurant_id": location, "label": "Milk", "amount": "50.00"}
 
 
 def test_rejected_expense_is_corrected_in_place_and_reviewed_again(client, location_and_staff):
@@ -279,7 +279,7 @@ def test_receipt_can_be_attached_later_without_changing_expense_status(client, l
     assert attached['has_receipt'] is True
     assert attached['receipt_error'] is None
     assert attached['history'][-1]['receipt_action'] == 'added'
-    for field in ('id', 'status', 'amount', 'submitted_by_user_id', 'submitted_at', 'approved_at', 'reimbursed_at', 'rejected_at'):
+    for field in ('id', 'status', 'amount', 'spend_method', 'submitted_by_user_id', 'submitted_at', 'approved_at', 'reimbursed_at', 'rejected_at'):
         assert attached[field] == before[field]
     assert client.put(path + '/receipt', json={'receipt_photo': photo}).status_code == 200
     final = employee.get(path).json()

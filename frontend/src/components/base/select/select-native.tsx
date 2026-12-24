@@ -35,7 +35,7 @@ export const NativeSelect = ({ label, hint, options, className, selectClassName,
     return (
         <div className={cx("w-full in-data-input-wrapper:w-max", className)}>
             {label && (
-                <Label htmlFor={selectId} id={selectId} className="mb-1.5">
+                <Label htmlFor={selectId} id={selectId} isRequired={props.required} className="mb-1.5">
                     {label}
                 </Label>
             )}

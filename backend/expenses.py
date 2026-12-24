@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from fastapi import HTTPException
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, ValidationInfo, field_validator
-from sqlalchemy import JSON, BigInteger, CheckConstraint, DateTime, Engine, ForeignKey, LargeBinary, Select, Text, delete, func, inspect, or_, select, update
+from sqlalchemy import JSON, BigInteger, CheckConstraint, DateTime, Engine, ForeignKey, LargeBinary, Select, Text, case, delete, func, inspect, or_, select, update
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from database import SQLITE_INTEGER_MAX, Base, lock_sqlite_writer
@@ -15,6 +15,7 @@ from users import Role, User, UserRepository
 import receipt_storage
 
 
+SpendMethod = Literal["cash", "card", "upi"]
 ExpenseStatus = Literal["in_review", "approved", "reimbursed", "rejected"]
 
 
@@ -61,6 +62,7 @@ class ExpenseReportInput(ReceiptPhotoInput):
     restaurant_id: Annotated[int, Field(strict=True, gt=0, le=SQLITE_INTEGER_MAX)]
     label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     amount: RupeeAmount
+    spend_method: SpendMethod
     incurred_by: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     description: _OptionalNote = None
 
@@ -108,6 +110,7 @@ class ExpenseReport(BaseModel):
     has_receipt: bool = False
     receipt_error: str | None = None
     amount: str
+    spend_method: SpendMethod
     status: ExpenseStatus
     submitted_by_user_id: int
     submitted_by: str | None = None
@@ -149,6 +152,10 @@ class _ExpenseReportRow(Base):
     label: Mapped[str]
     description: Mapped[str | None] = mapped_column(Text)
     incurred_by: Mapped[str | None]
+    spend_method: Mapped[str] = mapped_column(
+        CheckConstraint("spend_method IN ('cash', 'card', 'upi')", name="ck_expense_spend_method"),
+        server_default="cash", nullable=False,
+    )
     amount_paise: Mapped[int] = mapped_column(BigInteger)
     stored_status: Mapped[str] = mapped_column("status", default="in_review")
     submitted_by_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
@@ -201,13 +208,18 @@ class _ExpenseEditRow(Base):
 
 
 def migrate_expense_reports(engine: Engine) -> None:
-    """Add expense details, receipt actions, and storage references to existing databases."""
+    """Add expense methods/details and receipt storage to existing databases."""
     with Session(engine) as session, session.begin():
         lock_sqlite_writer(session)
         connection = session.connection()
         columns = {column["name"] for column in inspect(connection).get_columns("expense_reports")}
         postgres = engine.dialect.name == "postgresql"
         add = "ADD COLUMN IF NOT EXISTS" if postgres else "ADD COLUMN"
+        if "spend_method" not in columns:
+            connection.exec_driver_sql(
+                f"ALTER TABLE expense_reports {add} spend_method VARCHAR NOT NULL DEFAULT 'cash' "
+                "CONSTRAINT ck_expense_spend_method CHECK (spend_method IN ('cash', 'card', 'upi'))"
+            )
         if "incurred_by" not in columns:
             connection.exec_driver_sql(f"ALTER TABLE expense_reports {add} incurred_by VARCHAR(200)")
         if "rejected_by_user_id" not in columns:
@@ -302,6 +314,7 @@ class ExpenseRepository:
             label=expense.label,
             description=expense.description,
             incurred_by=expense.incurred_by,
+            spend_method=expense.spend_method,
             amount_paise=rupees_to_paise(expense.amount),
             submitted_by_user_id=user.id,
             submitted_at=datetime.now(UTC),
@@ -382,7 +395,13 @@ class ExpenseRepository:
         now = datetime.now(UTC)
         if change.status == "approved":
             previous = "in_review"
-            changes = {"stored_status": "approved", "approved_by_user_id": user.id, "approved_at": now}
+            is_cash = _ExpenseReportRow.spend_method == "cash"
+            changes = {
+                "stored_status": case((is_cash, "reimbursed"), else_="approved"),
+                "approved_by_user_id": user.id, "approved_at": now,
+                "reimbursed_by_user_id": case((is_cash, user.id), else_=None),
+                "reimbursed_at": case((is_cash, now), else_=None),
+            }
             invalid = "Only reports in review can be approved"
         elif change.status == "rejected":
             previous = "in_review"
@@ -429,6 +448,7 @@ class ExpenseRepository:
                 "removed" if not expense.receipt_photo else "replaced" if existing_receipt else "added")
             row.restaurant_id = expense.restaurant_id
             row.incurred_by = expense.incurred_by
+            row.spend_method = expense.spend_method
             row.label = expense.label
             row.description = expense.description
             row.amount_paise = rupees_to_paise(expense.amount)
@@ -452,7 +472,7 @@ class ExpenseRepository:
     @staticmethod
     def _snapshot(row: _ExpenseReportRow) -> dict[str, str | None]:
         return {"restaurant_id": str(row.restaurant_id), "label": row.label, "description": row.description,
-                "incurred_by": row.incurred_by, "amount": row.amount, "status": row.status,
+                "incurred_by": row.incurred_by, "spend_method": row.spend_method, "amount": row.amount, "status": row.status,
                 "rejection_reason": row.rejection_reason}
 
     @staticmethod
@@ -556,10 +576,15 @@ class ExpenseRepository:
             migrated += 1
         return migrated
 
-    def reimbursed_total_paise(
+    def reimbursed_totals_paise(
         self, restaurant_id: int | None, *, date_from: datetime | None = None, date_before: datetime | None = None,
-    ) -> int:
-        query = select(_ExpenseReportRow.amount_paise).where(_ExpenseReportRow.stored_status == "reimbursed")
+    ) -> dict[str, int]:
+        query = select(_ExpenseReportRow.spend_method, _ExpenseReportRow.amount_paise).where(
+            _ExpenseReportRow.stored_status == "reimbursed", _ExpenseReportRow.rejected_at.is_(None),
+        )
         query = self._filter_reports(query, restaurant_id, date_from, date_before)
+        totals = {"cash": 0, "card": 0, "upi": 0}
         with Session(self._engine) as session:
-            return sum(session.scalars(query.execution_options(yield_per=256)))
+            for method, amount in session.execute(query.execution_options(yield_per=256)):
+                totals[method] += amount
+        return totals

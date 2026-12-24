@@ -25,6 +25,15 @@ Takeaway and dine-in ordering, checkout, and payment recording are available in 
 
 Active orders and unpaid bills block changes to the menu items they reference. [Menu item changes](features/orders.md#menu-item-changes)
 
+**Expense spend methods:** require Cash,
+Card, or UPI as the spend method. Cash approval immediately marks the expense
+Reimbursed; Card and UPI are reimbursed later. Accounting shows expenses by
+method alongside inflow, ending with net for each method and overall net.
+Older expenses without a method default to Cash during migration, preserving
+their existing statuses and reimbursement dates. See the
+[expense specification](features/expenses.md#spend-methods-and-dashboard-analytics)
+and its [acceptance scenarios](backend/tests/expense_reports.feature).
+
 Restaurants keep a menu assigned while an active order or unpaid bill at that location uses one of its items. [Menu assignments](features/menus.md#requirements)
 
 ## Pending migration from `feature/login-roles-billing`

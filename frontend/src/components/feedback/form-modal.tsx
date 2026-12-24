@@ -68,12 +68,13 @@ export const FormModal = ({
                         </div>
 
                         <div className="flex flex-col-reverse gap-3 p-4 pt-6 sm:grid sm:grid-cols-2 sm:px-6 sm:pt-8 sm:pb-6">
-                            <Button type="button" color="secondary" size="lg" onClick={() => onOpenChange(false)} isDisabled={isSubmitting}>
+                            <Button type="button" color="secondary" size="lg" className="min-w-0 whitespace-normal text-center" onClick={() => onOpenChange(false)} isDisabled={isSubmitting}>
                                 {dismissLabel}
                             </Button>
                             <Button
                                 type="submit"
                                 size="lg"
+                                className="min-w-0 whitespace-normal text-center"
                                 color={isDestructive ? "primary-destructive" : "primary"}
                                 isLoading={isSubmitting}
                                 showTextWhileLoading

@@ -40,7 +40,16 @@ For CSV imports, upload photos in the import dialog first, then put their exact 
 
 ## Expense update and receipt storage
 
-Restart the backend after updating: startup creates missing `expense_receipts`, `expense_edits`, and `expense_receipt_deletions` tables and adds nullable `incurred_by` and `expense_edits.receipt_action` columns to existing tables. These schema upgrades are safe to repeat and preserve existing expense history; older edit entries have no receipt action. Receipts are uploaded to authenticated Cloudinary storage using the existing `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` variables. No new environment variables are required. The database keeps asset references and audit history. Receipt viewing generates five-minute links after authorization. Photos are kept until manually removed. See [expense reports](../features/expenses.md) for size limits, permissions, correction APIs, and retention details.
+Restart the backend after updating: startup adds `expense_reports.spend_method`
+with a non-null Cash default and a check constraint for `cash`, `card`, and `upi`.
+All older expenses default to Cash without changing status, amounts, timestamps,
+or history. Existing Approved reports retain manual reimbursement. New expense
+create/value-edit requests must explicitly supply `spend_method`; Cash approval
+also records reimbursement in the same transaction. Card and UPI reimbursements
+are recorded later. Accounting exposes per-method expense and net totals. These
+schema upgrades are safe to repeat.
+
+Startup also creates missing `expense_receipts`, `expense_edits`, and `expense_receipt_deletions` tables and adds nullable `incurred_by` and `expense_edits.receipt_action` columns to existing tables. These schema upgrades are safe to repeat and preserve existing expense history; older edit entries have no receipt action. Receipts are uploaded to authenticated Cloudinary storage using the existing `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` variables. No new environment variables are required. The database keeps asset references and audit history. Receipt viewing generates five-minute links after authorization. Photos are kept until manually removed. See [expense reports](../features/expenses.md) for size limits, permissions, correction APIs, and retention details.
 
 
 Receipt photos are optional. Cloudinary upload failures do not prevent valid expense details from being saved: create/edit responses include a separate `receipt_error`, while any existing receipt is preserved. The UI displays this error only beside the photo input. Staff can retry using `PUT /expense-reports/{id}/receipt` without resubmitting the expense or changing its review status. A failed receipt-only retry returns an upload error and leaves the report unchanged. New uploads are not saved temporarily in the database or retried automatically. Submitting without a photo does not depend on Cloudinary availability.

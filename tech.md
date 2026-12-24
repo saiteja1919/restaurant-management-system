@@ -17,6 +17,22 @@ Technical decisions for the restaurant management system.
 - Data model per feature (to be defined feature by feature, starting with restaurants and menus)
 - Promo code validation rules against the internal database
 
+## Expense spend methods and reporting
+
+- Require a spend method (`cash`, `card`, or `upi`) on expense create and value-edit requests, return it in reads, and include corrections in edit history. Receipt-only operations preserve it.
+- Approving a Cash report must atomically save approval and reimbursement attribution and finish as Reimbursed. Card and UPI approval finishes as Approved; a later admin action records reimbursement. Repeated or concurrent actions must not double-count outflow or overwrite the first attribution.
+- Reporting must aggregate reimbursed expense amounts by their original spend method and reimbursement timestamp. Cash uses its automatic reimbursement time at approval. Return Cash, Card, UPI, and Total for expense outflow and net alongside the existing inflow breakdown. Compute money with the existing exact monetary representation and aggregate across the full filtered dataset before pagination.
+- Frontend forms and report details expose the spend method. Accounting uses one Cash flow panel: method rows, Inflow/Expenses/Net columns, a Total footer, and overall net in the header. Mobile rows show labeled amounts. Preserve current location/date and invoice-only payment-method filter behavior.
+- Add `expense_reports.spend_method` as a non-null string with database default `cash` and a check constraint for `cash`, `card`, and `upi`. Backfill every older expense without a method to Cash, preserving existing methods on repeated migration runs. New create/value-edit API requests still require an explicit method. Apply equivalent constraints to fresh and existing SQLite/PostgreSQL databases.
+- Preserve existing statuses, timestamps, audit history, receipts, and amounts during migration. Older Approved reports remain Approved and retain manual reimbursement; automatic Cash reimbursement applies to approvals after rollout. Existing Reimbursed reports enter the Cash breakdown on their original reimbursement dates.
+- Reuse existing approval/reimbursement columns, status values, and the JSON `expense_edits.changes` field. No new tables, stored dashboard balances, receipt schema changes, or customer-payment schema changes are required. See [database changes](features/expenses.md#database-changes).
+
+Startup migration adds the spend-method column automatically; it is safe to repeat.
+The summary API retains the overall `net` string and `outflow.expenses` alias,
+and adds `outflow` method/total keys and `net_by_method` method/total keys.
+See the [expense specification](features/expenses.md#spend-methods-and-dashboard-analytics)
+and [acceptance scenarios](backend/tests/expense_reports.feature).
+
 ## Constraints so far
 
 - Menu assignments can vary by location. Restaurants can share menus, and menu items carry a category and a price for each portion.

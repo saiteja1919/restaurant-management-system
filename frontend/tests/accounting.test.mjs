@@ -23,10 +23,10 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
     const restaurants = [{ id: 1, name: "Central", location: "Downtown", table_count: 4 }, { id: 2, name: "Riverside", location: "Uptown", table_count: 4 }];
     const expenses = {
         reports: [{
-            id: 1, restaurant_id: 1, label: "Cleaning supplies", amount: "450.00",
+            id: 1, restaurant_id: 1, label: "Cleaning supplies", spend_method: "cash", amount: "450.00",
             status: "in_review", submitted_by: "Ravi", submitted_at: "2026-12-16T10:00:00Z",
         }, {
-            id: 2, restaurant_id: 1, label: "Kitchen supplies", amount: "120.00",
+            id: 2, restaurant_id: 1, label: "Kitchen supplies", spend_method: "upi", amount: "120.00",
             status: "rejected", incurred_by: "Sita", history: [{ id: 1, actor_name: "Audit admin", edited_at: "2026-12-17T10:00:00Z", changes: { amount: ["100", "120"], restaurant_id: ["1", "2"] }, receipt_action: "replaced" }], has_receipt: true, submitted_by_user_id: 8, submitted_by: "Ravi", submitted_at: "2026-12-15T10:00:00Z",
             description: "Supplies for the kitchen", rejection_reason: "Please include the receipt",
         }],
@@ -34,10 +34,11 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
     };
     const summary = {
         inflow: { cash: "100.00", card: "100.00", upi: "150.00", total: "350.00" },
-        outflow: { expenses: "450.00" },
+        outflow: { cash: "450.00", card: "0.00", upi: "0.00", total: "450.00", expenses: "450.00" },
+        net_by_method: { cash: "-350.00", card: "100.00", upi: "150.00", total: "-100.00" },
         net: "-100.00",
     };
-    const upiSummary = { ...summary, inflow: { cash: "0.00", card: "0.00", upi: "150.00", total: "150.00" }, net: "-300.00" };
+    const upiSummary = { ...summary, inflow: { cash: "0.00", card: "0.00", upi: "150.00", total: "150.00" }, net: "-300.00", net_by_method: { cash: "-450.00", card: "0.00", upi: "150.00", total: "-300.00" } };
     const server = await createServer({
         root: fileURLToPath(new URL("../", import.meta.url)),
         cacheDir: "node_modules/.vite-accounting-test",
@@ -80,8 +81,9 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
         }
         assert.doesNotMatch(full, /Total collected/);
         assert.doesNotMatch(filtered, /UPI collected/);
-        assert.match(filtered, /Total<\/dt><dd[^>]*>₹150<\/dd>/);
-        assert.match(filtered, /Expenses<\/dt><dd[^>]*>₹450<\/dd>/);
+        assert.match(filtered, /Cash flow by spend method/);
+        assert.match(filtered, /Overall net/);
+        assert.match(filtered, /-₹300/);
 
         await context.test("keeps upload errors beside the receipt input and allows attachment after saving", async () => {
             const { ExpensePhotoInput, ExpenseReceipt } = await server.ssrLoadModule("/src/components/billing/expense-photo.tsx");
@@ -128,6 +130,7 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
             assert.match(full, /Log expense/);
             assert.match(full, /Cleaning supplies/);
             assert.match(full, /Ravi/);
+            assert.match(full, /Spend method: Cash/);
             assert.match(full, /In review/);
             assert.match(full, /Approve/);
             assert.match(full, />Reject<\/span>/);
@@ -169,7 +172,7 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
             assert.ok(logExpense >= 0 && hiddenList > logExpense);
         });
 
-        await context.test("filters the list by record type while keeping all three cash-flow blocks", () => {
+        await context.test("filters the list by record type while keeping the cash-flow panel", () => {
             const invoices = render("/orders?record=invoices");
             const expensesOnly = render("/orders?record=expenses");
             assert.match(invoices, /Invoice #25/);
@@ -177,9 +180,8 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
             assert.match(expensesOnly, /Cleaning supplies/);
             assert.doesNotMatch(expensesOnly, /Invoice #25/);
             for (const html of [invoices, expensesOnly]) {
-                assert.match(html, />Inflow<\/h2>/);
-                assert.match(html, />Outflow<\/h2>/);
-                assert.match(html, />Net<\/h2>/);
+                assert.equal(html.match(/>Cash flow<\/h2>/g)?.length, 1);
+                assert.match(html, /aria-label="Cash flow by spend method"/);
             }
         });
 
@@ -208,17 +210,24 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
             assert.doesNotMatch(html, />(Approve|Reject|Mark reimbursed)<\/span>/);
         });
 
-        await context.test("Accounting shows customer inflow, the expenses total, and one signed net", async () => {
-            for (const [heading, labels] of [
-                ["Inflow", ["Cash", "Card", "UPI", "Total"]],
-                ["Outflow", ["Expenses"]],
-                ["Net", ["-₹100"]],
+        await context.test("Accounting shows inflow, expense outflow, and signed net for every method", async () => {
+            const table = full.match(/<table[^>]*aria-label="Cash flow by spend method"[^>]*>([\s\S]*?)<\/table>/)?.[1];
+            assert.ok(table);
+            for (const label of ["Method", "Inflow", "Expenses", "Net"]) assert.ok(table.includes(`>${label}</th>`));
+            const rows = table.match(/<tr[^>]*>[\s\S]*?<\/tr>/g).slice(1);
+            assert.equal(rows.length, 4);
+            for (const [index, expected] of [
+                [0, ["Cash", "₹100", "₹450", "-₹350"]],
+                [1, ["Card", "₹100", "₹0", "₹100"]],
+                [2, ["UPI", "₹150", "₹0", "₹150"]],
+                [3, ["Total", "₹350", "₹450", "-₹100"]],
             ]) {
-                const block = full.match(new RegExp(`<section[^>]*>[\\s\\S]*?<h2[^>]*>${heading}</h2>([\\s\\S]*?)</section>`))?.[1];
-                assert.ok(block, `Expected a ${heading} block`);
-                for (const label of labels) assert.ok(block.includes(label));
+                for (const value of expected) assert.ok(rows[index].includes(value), `Missing ${value} in row ${index}`);
             }
-            assert.equal(full.match(/>Net<\/h2>/g)?.length, 1);
+            assert.match(table, /<tfoot[^>]*>/);
+            assert.match(rows[0], /text-error-primary/);
+            assert.match(full, /Overall net/);
+            assert.match(full, /Expenses include reimbursed reports/);
             const { formatRupees } = await server.ssrLoadModule("/src/lib/format.ts");
             assert.equal(formatRupees("-10000000000000001.25"), "-₹10,00,00,00,00,00,00,001.25");
         });
@@ -226,7 +235,7 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
         await context.test("the home dashboard shows no Accounting totals", async () => {
             const { Dashboard } = await server.ssrLoadModule("/src/pages/dashboard.tsx");
             const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(Dashboard)));
-            assert.doesNotMatch(html, />(Inflow|Outflow|Net)<\/h2>/);
+            assert.doesNotMatch(html, />(Cash flow|Inflow|Outflow|Net)<\/h2>/);
         });
     } finally {
         await server.close();

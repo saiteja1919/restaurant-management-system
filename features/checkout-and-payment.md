@@ -38,7 +38,17 @@ The admin-only `GET /accounting` accepts optional `restaurant_id` and a single `
 
 **Date from** and **Date to** include the selected dates in the browser's local time. Either end can be left blank. The invoice API accepts `checked_out_from` as an inclusive timestamp and `checked_out_before` as an exclusive timestamp, both with a time zone. Clear both dates to include older bills with no recorded checkout time.
 
-The Inflow, Outflow, and Net blocks use the selected location and dates across all records. Record type narrows the list. Payment method filters invoice inflow and invoice rows. Expense amounts enter Outflow when reimbursement is recorded. See [expense reports](expenses.md).
+The Cash flow panel uses the selected location and dates across all records. Record type narrows the list. Payment method filters invoice inflow and invoice rows. Expense amounts enter Outflow when reimbursement is recorded. See [expense reports](expenses.md).
+
+Log each expense's spend method
+as Cash, Card, or UPI. Cash approval also records reimbursement immediately;
+Card and UPI require later reimbursement. Show one Cash flow panel with Cash, Card, and UPI rows,
+Inflow, Expenses, and Net columns, and a Total footer. Highlight overall net in
+the header and show compact labeled amounts per method on mobile. Each net subtracts reimbursed expenses attributed to that spend method
+from customer inflow for the same method. Location/date and existing invoice
+payment-method filter semantics remain as described above. See the
+[expense specification](expenses.md#spend-methods-and-dashboard-analytics)
+for examples, date rules, and the migration policy defaulting older expenses to Cash.
 
 With all payment methods selected, Accounting also shows bills awaiting payment and bills settled at checkout with zero due. Invoices are sorted by order creation and display the existing checkout time when known.
 

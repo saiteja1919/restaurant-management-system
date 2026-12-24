@@ -873,6 +873,7 @@ class AccountingSummary(BaseModel):
     inflow: dict[str, str]
     outflow: dict[str, str]
     net: str
+    net_by_method: dict[str, str]
 
 
 @admin.get("/accounting/summary")
@@ -883,11 +884,15 @@ def accounting_summary(
         scope.restaurant_id, method=method, checked_out_from=scope.start, checked_out_before=scope.before,
     )
     total = sum(payments.values())
-    outflow = expenses.reimbursed_total_paise(scope.restaurant_id, date_from=scope.start, date_before=scope.before)
+    expense_totals = expenses.reimbursed_totals_paise(scope.restaurant_id, date_from=scope.start, date_before=scope.before)
+    outflow = sum(expense_totals.values())
     return AccountingSummary(
         inflow={**{method.value: format_rupees(amount) for method, amount in payments.items()}, "total": format_rupees(total)},
-        outflow={"expenses": format_rupees(outflow)},
+        outflow={**{key: format_rupees(value) for key, value in expense_totals.items()},
+                 "total": format_rupees(outflow), "expenses": format_rupees(outflow)},
         net=format_rupees(total - outflow),
+        net_by_method={**{key.value: format_rupees(amount - expense_totals[key.value]) for key, amount in payments.items()},
+                       "total": format_rupees(total - outflow)},
     )
 
 
