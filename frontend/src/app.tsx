@@ -2,6 +2,7 @@ import { Navigate, Outlet, Route, Routes } from "react-router";
 import { Button } from "@/components/base/buttons/button";
 import { ErrorBanner } from "@/components/feedback/error-banner";
 import { AppShell } from "@/components/layout/app-shell";
+import { Attendance } from "@/pages/attendance";
 import { Dashboard } from "@/pages/dashboard";
 import { ExpenseReportsPage } from "@/pages/expense-reports";
 import { Login } from "@/pages/login";
@@ -44,6 +45,7 @@ export const App = () => {
         // A new key per user drops the previous user's data from memory.
         <Routes key={user.id}>
             <Route element={<Shell />}>
+                <Route path="/attendance" element={<Attendance />} />
                 <Route path="/orders" element={<Orders />} />
                 <Route path="/restaurants/:restaurantId/tables" element={<Tables />} />
                 <Route path="/restaurants/:restaurantId/tables/:table" element={<TableBilling />} />

@@ -52,6 +52,9 @@ export const MyRestaurants = () => {
                             </Badge>
                             <ChevronRight className="size-5 shrink-0 text-fg-quaternary" aria-hidden="true" />
                         </Link>
+                        <Link to={`/attendance?restaurant=${r.id}`} className="mt-2 inline-flex rounded-md px-2 py-1 text-sm font-medium text-brand-secondary outline-focus-ring hover:underline focus-visible:outline-2">
+                            View attendance<span className="sr-only"> for {r.name}</span>
+                        </Link>
                     </li>
                 ))}
             </ul>

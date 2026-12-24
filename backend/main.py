@@ -1,7 +1,7 @@
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from os import getenv
 from typing import Annotated
 
@@ -12,7 +12,18 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer
 from pydantic import AwareDatetime, BaseModel
 
-from attendance import AttendanceNotFound, AttendanceRepository, RosterInput, RosterMember, RosterUpdate
+from attendance import (
+    AttendanceConflict,
+    AttendanceDay,
+    AttendanceNotFound,
+    AttendanceRepository,
+    Punch,
+    PunchCorrectionInput,
+    PunchInput,
+    RosterInput,
+    RosterMember,
+    RosterUpdate,
+)
 from auth import (
     TOKEN_LIFETIME,
     CurrentUser,
@@ -152,7 +163,7 @@ async def lifespan(
             "order_repository": OrderRepository(engine, menus, users),
             "user_repository": users,
             "expense_repository": ExpenseRepository(engine, users),
-            "attendance_repository": AttendanceRepository(engine),
+            "attendance_repository": AttendanceRepository(engine, restaurants),
         }
     finally:
         engine.dispose()
@@ -185,6 +196,11 @@ async def attendance_not_found(_: Request, error: Exception) -> JSONResponse:
     return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(error)})
 
 
+@app.exception_handler(AttendanceConflict)
+async def attendance_conflict(_: Request, error: Exception) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={"detail": str(error)})
+
+
 @admin.get("/attendance/roster")
 def list_attendance_roster(repository: Attendance) -> list[RosterMember]:
     return repository.list_roster()
@@ -198,6 +214,29 @@ def add_attendance_member(entry: RosterInput, repository: Attendance) -> RosterM
 @admin.patch("/attendance/roster/{member_id}")
 def update_attendance_member(member_id: AttendanceId, changes: RosterUpdate, repository: Attendance) -> RosterMember:
     return repository.update_member(member_id, changes)
+
+
+@app.get("/restaurants/{restaurant_id}/attendance", dependencies=[RestaurantAccess])
+def get_attendance_day(restaurant_id: AttendanceId, repository: Attendance, day: date | None = None) -> AttendanceDay:
+    return repository.get_day(restaurant_id, day)
+
+
+@app.post(
+    "/restaurants/{restaurant_id}/attendance/{member_id}/punches",
+    status_code=status.HTTP_201_CREATED, dependencies=[RestaurantAccess],
+)
+def add_attendance_punch(
+    restaurant_id: AttendanceId, member_id: AttendanceId, entry: PunchInput, repository: Attendance, user: CurrentUser,
+) -> Punch:
+    return repository.add_punch(restaurant_id, member_id, entry, user)
+
+
+@admin.patch("/restaurants/{restaurant_id}/attendance/{member_id}/punches/{punch_id}")
+def correct_attendance_punch(
+    restaurant_id: AttendanceId, member_id: AttendanceId, punch_id: AttendanceId,
+    entry: PunchCorrectionInput, repository: Attendance, user: CurrentUser,
+) -> Punch:
+    return repository.correct_punch(restaurant_id, member_id, punch_id, entry, user)
 
 
 @admin.post("/images/upload-signature")

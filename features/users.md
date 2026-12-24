@@ -5,7 +5,7 @@
 - **Admin** (also called manager): sees and manages everything, including users and accounting.
 - **Captain**: sees only the restaurants allocated to them, takes table orders and collects payment.
 
-The proposed [branch attendance feature](attendance.md) uses the same restaurant allocations. Admins manage the roster and can access every branch's log. Captains can record punches for roster members at their assigned branches. Roster membership is independent of sign-in access.
+[Branch attendance](attendance.md) uses the same restaurant allocations. Admins manage the roster and can access every branch's log. Captains can record punches for roster members at their assigned branches. Roster membership is independent of sign-in access.
 
 ## Sign-in
 

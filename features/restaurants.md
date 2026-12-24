@@ -21,7 +21,7 @@ Restaurant setup is implemented with SQLite persistence.
 
 The [Menus feature](menus.md) owns menu assignments and uses restaurant IDs to link menus to locations.
 
-The proposed [branch attendance feature](attendance.md) uses existing restaurant IDs for branch rosters and daily punch logs.
+[Branch attendance](attendance.md) uses restaurant IDs for branch rosters and daily punch logs.
 
 ## Data model (Tables)
 

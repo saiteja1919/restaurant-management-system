@@ -33,11 +33,12 @@ and adds `outflow` method/total keys and `net_by_method` method/total keys.
 See the [expense specification](features/expenses.md#spend-methods-and-dashboard-analytics)
 and [acceptance scenarios](backend/tests/expense_reports.feature).
 
-## Proposed branch attendance
+## Branch attendance
 
 - Reuse existing restaurant IDs and enforce restaurant allocations on the server when captains read logs or record punches. Roster management and corrections to saved punches require admin access.
 - Keep employee identity separate from login identity. Use the selected date to keep former staff visible in historical logs for the time they were on the roster.
-- Store the attendance time separately from the server-recorded entry time and recording account. Use the restaurant's local date for the log and retain original attribution when an admin corrects a punch. See the [attendance specification](features/attendance.md) and [acceptance scenarios](features/branch-attendance.feature).
+- Store timestamps in UTC, with separate attendance and entry times, and keep the original recording account when an admin corrects a punch. The `ATTENDANCE_TIME_ZONE` backend setting defines the local attendance date for the deployment and defaults to `Asia/Kolkata`.
+- Lock writes to serialize punch creation and correction for an employee. Validate the resulting sequence before applying a change, and enforce unique punch times per employee and date. See the [attendance specification](features/attendance.md) and [acceptance scenarios](features/branch-attendance.feature).
 
 ## Constraints so far
 

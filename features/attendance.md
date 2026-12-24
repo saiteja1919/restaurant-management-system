@@ -1,6 +1,6 @@
 # Branch attendance
 
-Proposed. The [Gherkin acceptance scenarios](branch-attendance.feature) are ready for review before implementation.
+Implemented in the backend and web app. See the [Gherkin acceptance scenarios](branch-attendance.feature).
 
 ## Roster
 
@@ -10,13 +10,16 @@ Punches refer to a permanent employee ID, so updating a name keeps the history t
 
 ## Daily log
 
-**Attendance** shows the roster and punches for a selected restaurant and date. It defaults to today in the restaurant's local time. Captains can view and record punches at their assigned restaurants. Admins can view any restaurant's log and correct saved punches.
+**Attendance** shows the roster and punches for a selected restaurant and date. It defaults to today in the configured restaurant time zone. Captains can open it from the navigation or **My restaurants** and record punches at their assigned restaurants. Admins can view any restaurant's log and correct saved punches.
 
 - A live check-in or checkout uses the server's current time. A missed punch can be added for the selected day, including a prior day. Its attendance time, entry time, and recording account are all retained.
 - The log shows **No punches** for a roster member with no entries and **Checkout missing** for an unpaired check-in. It supports multiple check-in and checkout pairs in one day and displays them in attendance-time order.
 - An admin correction requires a reason. The history keeps the prior and corrected attendance times, the correcting account, and the correction time. The original entry time and recording account are preserved.
 
-## Implementation split
+## Verify locally
 
-1. Add branch roster storage and management under **Staff**.
-2. Add punch recording and the daily **Attendance** screen.
+1. Start the [backend](../backend/README.md) and [frontend](../frontend/README.md) and sign in as an admin.
+2. Open **Staff → Attendance roster**, add a member by name, and select their restaurant.
+3. Sign in as a captain assigned to that restaurant. Open **Attendance** and record a check-in, a checkout, and a second pair for the same member.
+4. Use **Add missed punch** for a member with no punches. Enter an earlier time and check that the log shows the attendance time, entry time, and recording account.
+5. Sign in as an admin. Open **Attendance**, select the restaurant, and correct the missed punch with a reason. Open **Correction history** to verify the recorded change.

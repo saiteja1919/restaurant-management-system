@@ -195,6 +195,8 @@ CAPTAIN_SCOPED_ROUTES = {
     ("get", "/expense-reports/{report_id}/receipt"),
     ("put", "/expense-reports/{report_id}/receipt"),
     ("delete", "/expense-reports/{report_id}/receipt"),
+    ("get", "/restaurants/{restaurant_id}/attendance"),
+    ("post", "/restaurants/{restaurant_id}/attendance/{member_id}/punches"),
     ("get", "/restaurants/{restaurant_id}/tables"),
     ("post", "/restaurants/{restaurant_id}/orders"),
     ("get", "/restaurants/{restaurant_id}/orders"),

@@ -1,5 +1,5 @@
 import type { PropsWithChildren } from "react";
-import { BookOpen01, Building02, HomeLine, LogOut01, Moon01, Receipt, Sun, Users01, Wallet02 } from "@untitledui/icons";
+import { BookOpen01, Building02, Clock, HomeLine, LogOut01, Moon01, Receipt, Sun, Users01, Wallet02 } from "@untitledui/icons";
 import { useLocation } from "react-router";
 import { NavItemBase } from "@/components/application/app-navigation/base-components/nav-item";
 import { NavList } from "@/components/application/app-navigation/base-components/nav-list";
@@ -17,12 +17,14 @@ const ADMIN_NAV: NavItemType[] = [
     { label: "Restaurants", href: "/restaurants", icon: Building02 },
     { label: "Menus", href: "/menus", icon: BookOpen01 },
     { label: "Staff", href: "/staff", icon: Users01 },
+    { label: "Attendance", href: "/attendance", icon: Clock },
 ];
 
 const CAPTAIN_NAV: NavItemType[] = [
     { label: "My restaurants", href: "/", icon: Building02 },
     { label: "Orders", href: "/orders", icon: Receipt },
     { label: "My expenses", href: "/expenses", icon: Wallet02 },
+    { label: "Attendance", href: "/attendance", icon: Clock },
 ];
 
 const SIDEBAR_WIDTH = 272;

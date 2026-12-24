@@ -17,6 +17,27 @@ export interface AttendanceRosterMember {
     ended_on: string | null;
 }
 
+export type AttendancePunchKind = "check_in" | "check_out";
+
+export interface AttendancePunch {
+    id: number;
+    kind: AttendancePunchKind;
+    attendance_at: string;
+    entered_at: string;
+    entered_by: string;
+    missed: boolean;
+    corrections: { previous_at: string; corrected_at: string; changed_at: string; changed_by: string; reason: string }[];
+}
+
+export interface AttendanceDay {
+    restaurant_id: number;
+    day: string;
+    today: string;
+    time_zone: string;
+    can_record: boolean;
+    entries: { member: AttendanceRosterMember; punches: AttendancePunch[] }[];
+}
+
 export interface TableLayout {
     ranges: [first: number, last: number][];
     names: Partial<Record<number, string>>;
@@ -392,6 +413,11 @@ export const api = {
         request<AttendanceRosterMember>("/attendance/roster", { method: "POST", body: JSON.stringify(input) }),
     updateAttendanceMember: (id: number, changes: { name?: string; deactivate?: boolean }) =>
         request<AttendanceRosterMember>(`/attendance/roster/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
+    getAttendanceDay: (restaurantId: number, day?: string) => request<AttendanceDay>(`/restaurants/${restaurantId}/attendance${day ? `?day=${encodeURIComponent(day)}` : ""}`),
+    addAttendancePunch: (restaurantId: number, memberId: number, entry: { day: string; kind: AttendancePunchKind; local_time?: string }) =>
+        request<AttendancePunch>(`/restaurants/${restaurantId}/attendance/${memberId}/punches`, { method: "POST", body: JSON.stringify(entry) }),
+    correctAttendancePunch: (restaurantId: number, memberId: number, punchId: number, entry: { local_time: string; reason: string }) =>
+        request<AttendancePunch>(`/restaurants/${restaurantId}/attendance/${memberId}/punches/${punchId}`, { method: "PATCH", body: JSON.stringify(entry) }),
 
     listRestaurants: (includeArchived = false) => request<Restaurant[]>(`/restaurants${includeArchived ? "?include_archived=true" : ""}`),
     getRestaurant: (id: number, includeArchived = false) => request<Restaurant>(`/restaurants/${id}${includeArchived ? "?include_archived=true" : ""}`),
