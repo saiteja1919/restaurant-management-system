@@ -9,7 +9,6 @@ import { MenuDetail } from "@/pages/menu-detail";
 import { Menus } from "@/pages/menus";
 import { MyExpenseReports } from "@/pages/my-expense-reports";
 import { MyRestaurants } from "@/pages/my-restaurants";
-import { NotFound } from "@/pages/not-found";
 import { Orders } from "@/pages/orders";
 import { RestaurantDetail } from "@/pages/restaurant-detail";
 import { Restaurants } from "@/pages/restaurants";
@@ -67,7 +66,7 @@ export const App = () => {
                     </>
                 )}
             </Route>
-            <Route path="*" element={user.role === "admin" ? <NotFound /> : <Navigate to="/" replace />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
     );
 };
