@@ -70,7 +70,7 @@ def staff(client, sign_in, restaurants):
 
 
 def submit(actor, restaurant, amount="450.00", label="Cleaning supplies"):
-    response = actor.post("/expense-reports", json={"restaurant_id": restaurant, "label": label, "amount": amount})
+    response = actor.post("/expense-reports", json={"incurred_by": "Ravi", "restaurant_id": restaurant, "label": label, "amount": amount})
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -212,7 +212,7 @@ def rejection_has_no_outflow(client):
 @given("a captain submitted an expense with a description", target_fixture="described_expense")
 def submit_described_expense(staff, restaurants):
     actor = staff("ravi", "captain")
-    response = actor.post("/expense-reports", json={
+    response = actor.post("/expense-reports", json={"incurred_by": "Ravi",
         "restaurant_id": restaurants["Riverside"], "label": "Supplies", "amount": "450.00",
         "description": "  Cleaning supplies for the kitchen.  ",
     })
@@ -243,7 +243,7 @@ def see_expense_notes(described_expense):
 @then("the captain can correct and resubmit the same expense for review")
 def resubmit_corrected_expense(described_expense):
     actor, report = described_expense
-    response = actor.put(f"/expense-reports/{report['id']}", json={
+    response = actor.put(f"/expense-reports/{report['id']}", json={"incurred_by": "Ravi",
         "restaurant_id": report["restaurant_id"], "label": "Cleaning supplies", "amount": "425.00",
         "description": "Corrected amount for kitchen supplies",
     })
@@ -373,7 +373,7 @@ def verify_expense_pages(expense_pages, pagination_expenses):
     ("amount", "0.00"), ("amount", "-1"), ("amount", "1.001"), ("amount", "9" * 30),
 ])
 def test_expense_validation(client, restaurants, field, value):
-    payload = {"restaurant_id": restaurants["Riverside"], "label": "Cleaning supplies", "amount": "450.00"}
+    payload = {"incurred_by": "Ravi", "restaurant_id": restaurants["Riverside"], "label": "Cleaning supplies", "amount": "450.00"}
     if value is None:
         payload.pop(field)
     else:
@@ -388,7 +388,7 @@ def test_report_visibility_and_permissions(client, restaurants, staff):
     ravi = staff("ravi", "captain")
     priya = staff("priya", "captain")
     riverside, hilltop = restaurants["Riverside"], restaurants["Hilltop"]
-    assert ravi.post("/expense-reports", json={
+    assert ravi.post("/expense-reports", json={"incurred_by": "Ravi",
         "restaurant_id": hilltop, "label": "Taxi", "amount": "25.00",
     }).status_code == 404
     own = submit(ravi, riverside)
@@ -433,7 +433,7 @@ def test_status_filters_expense_reports_before_pagination(client, restaurants):
 def test_amount_and_text_filters_apply_before_pagination(client, restaurants):
     location = restaurants["Riverside"]
     older = submit(client, location, "100.00", "Cleaning supplies")
-    response = client.post("/expense-reports", json={
+    response = client.post("/expense-reports", json={"incurred_by": "Ravi",
         "restaurant_id": location, "label": "Equipment", "description": "CLEANING tools", "amount": "150.00",
     })
     assert response.status_code == 201, response.text

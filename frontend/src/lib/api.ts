@@ -201,9 +201,12 @@ interface AccountingPage {
 }
 
 export type ExpenseStatus = "in_review" | "approved" | "reimbursed" | "rejected";
-export type ExpenseReportInput = { restaurant_id: number; label: string; amount: string; description?: string | null };
-export type ExpenseReport = ExpenseReportInput & {
-    history: { id: number; actor_name: string; actor_user_id: number; edited_at: string; changes: Record<string, [string | null, string | null]> }[];
+export type ExpenseReportInput = { restaurant_id: number; label: string; amount: string; incurred_by: string; description?: string | null; receipt_photo?: string | null };
+export type ExpenseReport = Omit<ExpenseReportInput, "incurred_by"> & {
+    incurred_by: string | null;
+    history: { id: number; actor_name: string; actor_user_id: number; edited_at: string; changes: Record<string, [string | null, string | null]>; receipt_action: string | null }[];
+    has_receipt: boolean;
+    receipt_error: string | null;
     id: number;
     submitted_by_user_id: number;
     status: ExpenseStatus;
@@ -343,6 +346,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
             }
             throw new ApiError(response.status, "Please fix the highlighted fields.", fieldErrors, detail as ValidationIssue[]);
         }
+        if (response.status === 502 && path.startsWith("/expense-reports") && typeof detail === "string") {
+            throw new ApiError(response.status, detail);
+        }
         if (response.status >= 500) {
             throw new ApiError(response.status, `The API returned an error (${response.status}). Is the backend running on port 8000?`);
         }
@@ -479,6 +485,10 @@ export const api = {
     },
     submitExpenseReport: (expense: ExpenseReportInput) =>
         request<ExpenseReport>("/expense-reports", { method: "POST", body: JSON.stringify(expense) }),
+    getExpenseReceipt: (id: number) => request<{ url: string; expires_in: number }>(`/expense-reports/${id}/receipt`),
+    uploadExpenseReceipt: (id: number, receipt_photo: string) =>
+        request<ExpenseReport>(`/expense-reports/${id}/receipt`, { method: "PUT", body: JSON.stringify({ receipt_photo }) }),
+    removeExpenseReceipt: (id: number) => request<void>(`/expense-reports/${id}/receipt`, { method: "DELETE" }),
     resubmitExpenseReport: (id: number, expense: ExpenseReportInput) =>
         request<ExpenseReport>(`/expense-reports/${id}`, { method: "PUT", body: JSON.stringify(expense) }),
     changeExpenseStatus: (reportId: number, status: Exclude<ExpenseStatus, "in_review">, rejectionReason?: string) =>

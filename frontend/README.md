@@ -83,11 +83,10 @@ Paneer Tikka,Starters,Char-grilled cottage cheese with mint chutney,,,180.00,320
 `GET /menus` is restricted to admins. Captains can only access menus served at one of their allocated restaurants.
 
 
-## Billing completion
+## Billing completion and expenses
 
 After a successful payment, dine-in returns to the location's tables and takeaway returns to a fresh bill. Open the paid bill from Orders to reprint it.
 
+Log expense requires the person name, records the signed-in account separately, and accepts an optional JPG, PNG, or WebP receipt photo. Photos are compressed to at most 250 KB, stored as authenticated Cloudinary assets, and kept until manually removed. Viewing obtains a five-minute URL after an access check. Expand an expense to view or remove its photo. For In review reports use **Edit expense**; for rejected reports, an admin or the submitting account uses **Edit and resubmit** to correct the same expense and return it to review. See [expenses](../features/expenses.md).
 
-## Expense corrections
-
-Open **Expense reports** (admin) or **My expenses** (captain), then expand an In review or rejected expense. Use **Edit expense** or **Edit and resubmit**, respectively. Admins can correct any such expense; captains can correct only their own submissions. The same record returns to review, preserving its submitter and submission time. Expand **Edit history** to see the editing account, time, and changed values.
+If a supplied receipt fails to upload, the expense details are still saved. The form confirms the save and displays the upload error only in the receipt section, retaining the selected photo for **Retry receipt upload**. **Done** or closing the form keeps the saved expense without submitting it again. Staff can also expand the saved expense later and use **Attach receipt photo** or **Replace receipt photo**; after closing the form, they must select the photo again. Receipt-only uploads preserve the report values and review status, and failed replacements keep the existing photo. There is no temporary local save or automatic upload retry.

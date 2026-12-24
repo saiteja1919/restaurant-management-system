@@ -23,6 +23,7 @@ from auth import (
 )
 from database import SQLITE_INTEGER_MAX, Base, create_database_engine, get_database_url
 from expenses import (
+    ExpenseReceiptInput,
     ExpenseReport,
     ExpenseReportInput,
     ExpenseReportNotFound,
@@ -837,6 +838,23 @@ def list_expense_reports(
         user, scope.restaurant_id, page, limit, status=expense_status, date_from=scope.start, date_before=scope.before,
         search=search, min_paise=min_paise, max_paise=max_paise, submitted_by_user_id=submitted_by_user_id,
     )
+
+
+@app.get("/expense-reports/{report_id}/receipt")
+def get_expense_receipt(report_id: ExpenseReportID, repository: Expenses, user: CurrentUser) -> JSONResponse:
+    return JSONResponse({"url": repository.receipt(report_id, user), "expires_in": 300}, headers={"Cache-Control": "no-store"})
+
+
+@app.put("/expense-reports/{report_id}/receipt")
+def upload_expense_receipt(
+    report_id: ExpenseReportID, receipt: ExpenseReceiptInput, repository: Expenses, user: CurrentUser,
+) -> ExpenseReport:
+    return repository.upload_receipt(report_id, receipt.receipt_photo, user)
+
+
+@app.delete("/expense-reports/{report_id}/receipt", status_code=status.HTTP_204_NO_CONTENT)
+def remove_expense_receipt(report_id: ExpenseReportID, repository: Expenses, user: CurrentUser) -> None:
+    repository.remove_receipt(report_id, user)
 
 
 @app.get("/expense-reports/{report_id}")

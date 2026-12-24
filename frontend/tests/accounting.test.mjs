@@ -27,7 +27,7 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
             status: "in_review", submitted_by: "Ravi", submitted_at: "2026-12-16T10:00:00Z",
         }, {
             id: 2, restaurant_id: 1, label: "Kitchen supplies", amount: "120.00",
-            status: "rejected", history: [{ id: 1, actor_name: "Audit admin", edited_at: "2026-12-17T10:00:00Z", changes: { amount: ["100", "120"], restaurant_id: ["1", "2"] },  }], submitted_by_user_id: 8, submitted_by: "Ravi", submitted_at: "2026-12-15T10:00:00Z",
+            status: "rejected", incurred_by: "Sita", history: [{ id: 1, actor_name: "Audit admin", edited_at: "2026-12-17T10:00:00Z", changes: { amount: ["100", "120"], restaurant_id: ["1", "2"] }, receipt_action: "replaced" }], has_receipt: true, submitted_by_user_id: 8, submitted_by: "Ravi", submitted_at: "2026-12-15T10:00:00Z",
             description: "Supplies for the kitchen", rejection_reason: "Please include the receipt",
         }],
         has_more: true,
@@ -82,6 +82,25 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
         assert.doesNotMatch(filtered, /UPI collected/);
         assert.match(filtered, /Total<\/dt><dd[^>]*>₹150<\/dd>/);
         assert.match(filtered, /Expenses<\/dt><dd[^>]*>₹450<\/dd>/);
+
+        await context.test("keeps upload errors beside the receipt input and allows attachment after saving", async () => {
+            const { ExpensePhotoInput, ExpenseReceipt } = await server.ssrLoadModule("/src/components/billing/expense-photo.tsx");
+            const html = renderToStaticMarkup(createElement(ExpensePhotoInput, {
+                value: "data:image/jpeg;base64,test",
+                disabled: false,
+                onChange: () => {},
+                onBusyChange: () => {},
+                uploadError: "Receipt upload failed. Please retry.",
+            }));
+            assert.match(html, /Receipt photo \(optional\)/);
+            assert.match(html, /alt="Receipt preview"/);
+            assert.match(html, /role="alert"[^>]*>Receipt upload failed\. Please retry\./);
+            assert.doesNotMatch(html, /type="file"[^>]*disabled/);
+            const saved = renderToStaticMarkup(createElement(ExpenseReceipt, { id: 1, hasReceipt: false, onChanged: () => {} }));
+            assert.match(saved, /Attach receipt photo/);
+            assert.match(saved, /Upload receipt/);
+            assert.doesNotMatch(saved, /View receipt|Remove receipt photo/);
+        });
 
         await context.test("shows one Filters button with the filter fields closed", () => {
             const buttons = full.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? [];
@@ -174,10 +193,16 @@ test("renders invoice breakdowns, totals, and the filter toolbar", async (contex
             assert.match(html, /Supplies for the kitchen/);
             assert.match(html, /Please include the receipt/);
             assert.match(html, /Ravi/);
+            assert.match(html, /Sita/);
             assert.match(html, /Edit history/);
             assert.match(html, /Audit admin/);
             assert.match(html, /Restaurant: Central · Downtown → Riverside · Uptown/);
             assert.doesNotMatch(html, /restaurant id: 1 → 2/);
+            assert.match(html, /Receipt replaced/);
+            assert.match(html, /View receipt/);
+            assert.match(html, /Remove receipt photo/);
+            assert.match(html, /Attach receipt photo/);
+            assert.match(html, /Replace receipt photo/);
             assert.match(html, /Edit and resubmit/);
             assert.doesNotMatch(html, /Log new expense/);
             assert.doesNotMatch(html, />(Approve|Reject|Mark reimbursed)<\/span>/);

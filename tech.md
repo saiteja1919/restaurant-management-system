@@ -21,7 +21,7 @@ Technical decisions for the restaurant management system.
 
 - Menu assignments can vary by location. Restaurants can share menus, and menu items carry a category and a price for each portion.
 - Takeaway item edits can include an optional comment after the order is placed.
-- Expenses retain their submitter and submission time during corrections. Admins or the original submitter can edit In review or rejected reports. The `expense_edits` table records the editing account, UTC timestamp, and before/after values.
+- Expense reports store label, amount, and submission/review details. In-review and rejected reports can be corrected in place by their submitter or an admin. Every create/edit requires a separate person name for shared accounts. An append-only edit history attributes changed fields and receipt actions to an account and timestamp. Optional receipt photos are compressed to at most 250,000 bytes and stored as authenticated Cloudinary assets. The `expense_receipts` table holds asset references, with authorized five-minute viewing URLs and durable deletion retries in `expense_receipt_deletions`. Create/edit requests save valid expense details even when the Cloudinary upload fails, returning a separate `receipt_error` without changing the existing receipt. A receipt-only `PUT /expense-reports/{id}/receipt` allows authorized manual retries in any review status without resubmitting or changing expense details. New photos have no temporary database storage or automatic upload retries. Expenses without a photo can be submitted while Cloudinary is unavailable.
 
 ## Accepted limitation: restaurant name history
 

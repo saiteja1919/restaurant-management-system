@@ -2,6 +2,7 @@
 Feature: Submit and reimburse restaurant expense reports
   Admins and captains log expenses they paid for a restaurant. Each report
   records the restaurant, an expense label, the amount, and who submitted it.
+  A receipt photo is optional.
   Admins review reports from the invoice list in Accounting.
   Accounting summarizes customer collections, expense reimbursements, and net
   cash flow for the selected location and date range.
@@ -199,3 +200,47 @@ Feature: Submit and reimburse restaurant expense reports
     Then the same report remains In review
     And the edit is attributed to the signed-in account with a timestamp
     And the original submission attribution is preserved
+
+  Scenario: Enforce a person name when logging an expense
+    Given an account is shared by staff at one location
+    When an expense is submitted without a nonblank person name
+    Then the submission is refused
+    And no expense report is created
+
+  Scenario: Keep a history of administrative expense and receipt changes
+    Given an admin can access an expense report
+    When that admin edits its values or replaces or removes its receipt
+    Then an audit entry records the admin account, time, changed values, and receipt action
+    And previous audit entries are retained
+
+  Scenario: Store receipt references and authorize Cloudinary viewing URLs
+    Given an expense has an authenticated Cloudinary receipt
+    When its submitter or an admin requests the receipt
+    Then a time-limited viewing URL is returned without storing image bytes in the database
+    And another captain cannot obtain a viewing URL
+
+  Scenario: Retain deletion work until Cloudinary confirms cleanup
+    Given an old receipt was removed or replaced
+    When Cloudinary deletion fails
+    Then the asset reference remains in the deletion queue for a later retry
+
+  Scenario: Preserve existing edit history when enabling receipt actions
+    Given the database contains expense edits from before receipt actions were introduced
+    When the backend upgrades the schema more than once
+    Then expenses remain readable with their previous edit history unchanged
+    And new receipt additions and removals are recorded in the same history
+
+  Scenario: Save an expense even when its receipt upload fails
+    Given Cloudinary is unavailable
+    When an expense is submitted with a receipt photo
+    Then the expense is saved with a separate receipt upload error
+    And no photo is stored temporarily or queued for upload
+    When Cloudinary recovers and the submitter retries the receipt-only upload
+    Then the receipt is attached to the same expense
+    And its expense values and review status are unchanged
+
+  Scenario: Save expense corrections when a replacement receipt fails
+    Given an expense has an existing receipt
+    When its values are corrected but a replacement receipt upload fails
+    Then the corrected values are saved and the existing receipt is preserved
+    And the history records the value changes without a successful receipt action

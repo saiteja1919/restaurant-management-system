@@ -10,6 +10,7 @@ import { FormModal } from "@/components/feedback/form-modal";
 import { ApiError, api, type AccountingScope, type ExpenseReport, type ExpenseStatus } from "@/lib/api";
 import { formatRupees, localDateRange } from "@/lib/format";
 import { useAsync } from "@/lib/use-async";
+import { ExpensePhotoInput, ExpenseReceipt } from "./expense-photo";
 
 const statuses = {
     in_review: { label: "In review", color: "warning" },
@@ -27,25 +28,36 @@ const validAmountFilter = (value: string) => !value || /^\d+(?:\.\d{1,2})?$/.tes
 
 const LogExpenseModal = ({ locationLabels, report, onClose, onSaved }: { locationLabels: LocationLabels; report?: ExpenseReport; onClose: () => void; onSaved: () => void }) => {
     const [location, setLocation] = useState(report ? String(report.restaurant_id) : locationLabels.size === 1 ? String(locationLabels.keys().next().value) : "");
+    const [incurredBy, setIncurredBy] = useState(report?.incurred_by ?? "");
     const [label, setLabel] = useState(report?.label ?? "");
+    const [receiptPhoto, setReceiptPhoto] = useState<string>();
+    const [photoBusy, setPhotoBusy] = useState(false);
     const [description, setDescription] = useState(report?.description ?? "");
     const [amount, setAmount] = useState(report?.amount ?? "");
     const [error, setError] = useState<string>();
     const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [savedReport, setSavedReport] = useState<ExpenseReport>();
+    const [receiptError, setReceiptError] = useState<string>();
+    const fieldsDisabled = isSubmitting || Boolean(savedReport);
 
     const submit = async () => {
-        if (isSubmitting) return;
+        if (isSubmitting || photoBusy) return;
+        if (savedReport) { onSaved(); return; }
         setError(undefined);
+        setReceiptError(undefined);
         setFieldErrors({});
         setIsSubmitting(true);
         try {
             const payload = {
                 restaurant_id: Number(location), label: label.trim(), amount: amount.trim(), description: description.trim() || null,
+                incurred_by: incurredBy.trim(), receipt_photo: receiptPhoto,
             };
-            if (report) await api.resubmitExpenseReport(report.id, payload);
-            else await api.submitExpenseReport(payload);
-            onSaved();
+            const result = report ? await api.resubmitExpenseReport(report.id, payload) : await api.submitExpenseReport(payload);
+            if (result.receipt_error) {
+                setSavedReport(result);
+                setReceiptError(result.receipt_error);
+            } else onSaved();
         } catch (err) {
             if (err instanceof ApiError && Object.keys(err.fieldErrors).length) setFieldErrors(err.fieldErrors);
             else setError(err instanceof Error ? err.message : "Could not submit the expense.");
@@ -57,12 +69,13 @@ const LogExpenseModal = ({ locationLabels, report, onClose, onSaved }: { locatio
     return (
         <FormModal
             isOpen
-            onOpenChange={(open) => { if (!open && !isSubmitting) onClose(); }}
+            onOpenChange={(open) => { if (!open && !isSubmitting && !photoBusy) { if (savedReport) onSaved(); else onClose(); } }}
             icon={Receipt}
             title={report ? "Edit expense" : "Log expense"}
-            submitLabel={report ? report.status === "rejected" ? "Resubmit for review" : "Save changes" : "Submit for review"}
-            isSubmitting={isSubmitting}
-            isSubmitDisabled={!location || !label.trim() || !amount.trim()}
+            submitLabel={savedReport ? "Done" : report ? report.status === "rejected" ? "Resubmit for review" : "Save changes" : "Submit for review"}
+            dismissLabel={savedReport ? "Close" : "Cancel"}
+            isSubmitting={isSubmitting || photoBusy}
+            isSubmitDisabled={!location || !label.trim() || !amount.trim() || !incurredBy.trim()}
             error={error}
             onSubmit={submit}
         >
@@ -71,23 +84,36 @@ const LogExpenseModal = ({ locationLabels, report, onClose, onSaved }: { locatio
                 value={location}
                 options={[{ value: "", label: "Choose a restaurant" }, ...Array.from(locationLabels, ([id, name]) => ({ value: String(id), label: name }))]}
                 onChange={(event) => setLocation(event.currentTarget.value)}
-                disabled={isSubmitting}
+                disabled={fieldsDisabled}
                 required
                 aria-invalid={Boolean(fieldErrors.restaurant_id)}
                 hint={fieldErrors.restaurant_id}
             />
             {report?.rejection_reason && <p className="text-sm text-secondary">Rejection reason: {report.rejection_reason}</p>}
+            <Input label="Person who incurred the expense" value={incurredBy} onChange={setIncurredBy} maxLength={200} isRequired
+                isDisabled={fieldsDisabled} isInvalid={Boolean(fieldErrors.incurred_by)} hint={fieldErrors.incurred_by} />
             <Input
                 label="Expense label" value={label} onChange={setLabel} maxLength={200} isRequired
-                isDisabled={isSubmitting} isInvalid={Boolean(fieldErrors.label)} hint={fieldErrors.label}
+                isDisabled={fieldsDisabled} isInvalid={Boolean(fieldErrors.label)} hint={fieldErrors.label}
             />
             <Input
                 label="Amount (₹)" value={amount} onChange={setAmount} inputMode="decimal" isRequired
-                isDisabled={isSubmitting} isInvalid={Boolean(fieldErrors.amount)} hint={fieldErrors.amount}
+                isDisabled={fieldsDisabled} isInvalid={Boolean(fieldErrors.amount)} hint={fieldErrors.amount}
             />
+            {savedReport && <p role="status" className="text-sm text-secondary">Expense saved. You can retry the receipt upload here or attach a photo from the expense later.</p>}
+            <ExpensePhotoInput value={receiptPhoto} onChange={(value) => { setReceiptPhoto(value); setReceiptError(undefined); }} disabled={isSubmitting} onBusyChange={setPhotoBusy}
+                uploadError={receiptError ?? fieldErrors.receipt_photo} />
+            {savedReport && <Button type="button" size="sm" color="secondary" isDisabled={!receiptPhoto || isSubmitting || photoBusy} onClick={async () => {
+                if (!receiptPhoto) return;
+                setIsSubmitting(true); setReceiptError(undefined);
+                try { await api.uploadExpenseReceipt(savedReport.id, receiptPhoto); onSaved(); }
+                catch (err) { setReceiptError(err instanceof Error ? err.message : "Could not upload receipt. Please retry."); }
+                finally { setIsSubmitting(false); }
+            }}>Retry receipt upload</Button>}
+            {(savedReport ?? report)?.has_receipt && <p className="text-sm text-tertiary">Existing receipt is kept until a replacement uploads successfully.</p>}
             <TextArea
                 label="Description (optional)" value={description} onChange={setDescription} rows={3} maxLength={1000}
-                isDisabled={isSubmitting} isInvalid={Boolean(fieldErrors.description)} hint={fieldErrors.description}
+                isDisabled={fieldsDisabled} isInvalid={Boolean(fieldErrors.description)} hint={fieldErrors.description}
             />
         </FormModal>
     );
@@ -133,7 +159,7 @@ const ExpenseStatusModal = ({ report, status, onClose, onSaved }: ExpenseDecisio
             error={error}
             onSubmit={submit}
         >
-            <p className="break-words text-sm text-secondary">{report.label} · {formatRupees(report.amount)} · {report.submitted_by}</p>
+            <p className="break-words text-sm text-secondary">{report.label} · {formatRupees(report.amount)} · {report.incurred_by ?? report.submitted_by}</p>
             {status === "rejected" && (
                 <TextArea label="Rejection reason (optional)" value={reason} onChange={setReason} rows={3} maxLength={1000} isDisabled={isSubmitting} />
             )}
@@ -262,7 +288,7 @@ export const ExpenseReports = ({
                                         <span className="min-w-36 flex-1">
                                             <span className="block break-words font-semibold text-primary">{report.label}</span>
                                             <span className="block break-words text-sm text-tertiary">
-                                                {locationLabels.get(report.restaurant_id) ?? `Restaurant #${report.restaurant_id}`} · {report.submitted_by}
+                                                {locationLabels.get(report.restaurant_id) ?? `Restaurant #${report.restaurant_id}`} · {report.incurred_by ?? report.submitted_by}
                                             </span>
                                         </span>
                                         <span className="text-sm font-semibold text-primary tabular-nums">{formatRupees(report.amount)}</span>
@@ -289,9 +315,11 @@ export const ExpenseReports = ({
                                         <summary className="cursor-pointer font-medium">Edit history ({report.history.length})</summary>
                                         <ol className="mt-2 space-y-3">{report.history.map((edit) => <li key={edit.id}>
                                             <p>{edit.actor_name} · {reportTime.format(new Date(edit.edited_at))}</p>
+                                            {edit.receipt_action && <p>Receipt {edit.receipt_action}</p>}
                                             {Object.entries(edit.changes).map(([field, [before, after]]) => <p key={field} className="break-words">{field === "restaurant_id" ? "Restaurant" : field.replaceAll("_", " ")}: {historyValue(field, before)} → {historyValue(field, after)}</p>)}
                                         </li>)}</ol>
                                     </details>}
+                                    <ExpenseReceipt id={report.id} hasReceipt={report.has_receipt} onChanged={() => { void reload(); onChange?.(); }} />
                                     <div className="flex flex-wrap items-end justify-between gap-3 px-4 pb-4">
                                         <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
                                             {([
