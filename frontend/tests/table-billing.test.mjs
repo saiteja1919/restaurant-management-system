@@ -134,3 +134,17 @@ test("uses the checkout amount and records payment with a separate request", asy
         { url: "/api/orders/42/payment", method: "POST", body: payment },
     ]);
 });
+
+test("saves optional charges separately before finalizing the updated amount due", async (context) => {
+    const charges = { packaging_charge: "10.00", delivery_charge: "20.00" };
+    const preview = { ...charges, total: "199.00", discount: "0.00", amount_due: "229.00" };
+    const requests = stubRequests(context, [[200, preview], [200, { order_id: 42, ...preview }]]);
+
+    assert.deepEqual(await api.setOrderCharges(42, charges), preview);
+    await api.checkoutOrder(42, { order_total: preview.total, amount_due: preview.amount_due });
+
+    assert.deepEqual(requests, [
+        { url: "/api/orders/42/charges", method: "PUT", body: charges },
+        { url: "/api/orders/42/checkout", method: "POST", body: { order_total: "199.00", amount_due: "229.00" } },
+    ]);
+});

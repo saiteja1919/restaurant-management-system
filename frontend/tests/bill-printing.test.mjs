@@ -41,6 +41,13 @@ test("offers bill printing before payment and receipt printing after settlement"
                         const bill = ${JSON.stringify(bill)};
                         if (state === "contacts-only") order.customer_name = null;
                         if (state === "draft") bill.status = "in_progress";
+                        if (state === "charges" || state === "paid-charges") Object.assign(bill, {
+                            packaging_charge: "10.00", delivery_charge: table ? "0.00" : "20.00",
+                            amount_due: table ? "159.00" : "179.00",
+                        });
+                        if (state === "paid-charges") Object.assign(bill, {
+                            settled: true, payments: [{ method: "cash", amount: bill.amount_due }],
+                        });
                         if (state === "paid") Object.assign(bill, {
                             settled: true,
                             payments: [{ method: "cash", amount: "99.00" }, { method: "upi", amount: "50.00", upi_reference: "UPI-EXAMPLE" }],
@@ -99,7 +106,21 @@ test("offers bill printing before payment and receipt printing after settlement"
 
         const draft = render(`${base}draft`);
         assert.match(draft, />Finalize bill</);
+        assert.match(draft, />Additional charges</);
         assert.doesNotMatch(draft, />Print (bill|receipt)</);
+
+        for (const state of ["charges", "paid-charges"]) {
+            const takeaway = render(`${base}${state}`);
+            assert.match(takeaway, /Packaging charges<\/dt><dd[^>]*>₹10<\/dd>/);
+            assert.match(takeaway, /Delivery charges<\/dt><dd[^>]*>₹20<\/dd>/);
+            assert.match(takeaway, /(?:Amount due|Final total)<\/dt><dd[^>]*>₹179<\/dd>/);
+            assert.doesNotMatch(takeaway, />Additional charges</);
+            const dineIn = render(`/restaurants/7/tables/3?order=12&state=${state}`);
+            assert.match(dineIn, /Packaging charges<\/dt><dd[^>]*>₹10<\/dd>/);
+            assert.doesNotMatch(dineIn, /Delivery charges/);
+            assert.match(dineIn, /(?:Amount due|Final total)<\/dt><dd[^>]*>₹159<\/dd>/);
+        }
+        assert.doesNotMatch(render("/restaurants/7/takeaway/12"), /(?:Packaging|Delivery) charges/);
     } finally {
         await server.close();
     }

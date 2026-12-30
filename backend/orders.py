@@ -147,6 +147,20 @@ class OrderCheckoutInput(BaseModel):
     amount_due: _RupeeAmount | None = None
 
 
+class BillChargesUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    packaging_charge: _RupeeAmount = "0.00"
+    delivery_charge: _RupeeAmount = "0.00"
+
+    @field_validator("packaging_charge", "delivery_charge")
+    @classmethod
+    def validate_charge(cls, amount: str) -> str:
+        if _rupees_to_paise(amount) > SQLITE_INTEGER_MAX:
+            raise ValueError("Charge must be within the supported rupee range")
+        return amount
+
+
 def _validate_minimum_bill(amount: str) -> str:
     if _rupees_to_paise(amount) > SQLITE_INTEGER_MAX:
         raise ValueError("Minimum bill must be within the supported rupee range")
@@ -333,6 +347,8 @@ class OrderBill(BaseModel):
     items: list[OrderItem]
     promo_code: str | None
     discount: str
+    packaging_charge: str
+    delivery_charge: str
     amount_due: str
     settled: bool
 
@@ -341,6 +357,8 @@ class BillAmounts(BaseModel):
     code: str | None
     total: str
     discount: str
+    packaging_charge: str
+    delivery_charge: str
     amount_due: str
 
 
@@ -407,6 +425,8 @@ class OrderBilling(CheckoutDetails):
     promo_code: str | None
     promo_ineligibility_reason: str | None = None
     discount: str
+    packaging_charge: str
+    delivery_charge: str
     amount_due: str
     settled: bool
     payment: OrderPayment | None
@@ -449,6 +469,8 @@ class _OrderRow(Base):
     customer_phone: Mapped[str | None]
     customer_email: Mapped[str | None]
     promo_code: Mapped[str | None] = mapped_column(ForeignKey("promo_codes.code"))
+    packaging_charge: Mapped[str] = mapped_column(default="0.00", server_default="0.00")
+    delivery_charge: Mapped[str] = mapped_column(default="0.00", server_default="0.00")
     abandonment_reason: Mapped[str | None]
     abandoned_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     abandoned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -463,6 +485,8 @@ class _OrderBillRow(Base):
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), primary_key=True)
     total: Mapped[str]
     discount: Mapped[str]
+    packaging_charge: Mapped[str] = mapped_column(default="0.00", server_default="0.00")
+    delivery_charge: Mapped[str] = mapped_column(default="0.00", server_default="0.00")
     amount_due: Mapped[str]
     checked_out_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     checked_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -621,6 +645,20 @@ class _RestaurantInvoiceCounterRow(Base):
 
     restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"), primary_key=True)
     last_invoice_number: Mapped[int] = mapped_column(BigInteger)
+
+
+def migrate_bill_charges(engine: Engine) -> None:
+    """Preserve existing invoices while adding optional charges on either database."""
+    with Session(engine) as session, session.begin():
+        lock_sqlite_writer(session)
+        connection = session.connection()
+        for table in ("orders", "order_bills"):
+            columns = {column["name"] for column in inspect(connection).get_columns(table)}
+            for column in ("packaging_charge", "delivery_charge"):
+                if column not in columns:
+                    connection.exec_driver_sql(
+                        f"ALTER TABLE {table} ADD COLUMN {column} VARCHAR NOT NULL DEFAULT '0.00'"
+                    )
 
 
 def migrate_checkout_attribution(engine: Engine) -> None:
@@ -1127,6 +1165,8 @@ class OrderRepository:
                 total=amounts.total,
                 promo_code=order.promo_code,
                 discount=amounts.discount,
+                packaging_charge=amounts.packaging_charge,
+                delivery_charge=amounts.delivery_charge,
                 amount_due=amounts.amount_due,
                 settled=payment is not None or (bill is not None and amounts.amount_due == "0.00"),
                 payment=OrderPayment(order_id=order_id, **_payment_fields(payment, reference))
@@ -1260,7 +1300,10 @@ class OrderRepository:
                     raise OrderConflict("Order has no items to check out")
                 promo = session.get(_PromoCodeRow, order.promo_code) if order.promo_code is not None else None
                 amounts = self._bill_amounts(order, promo)
-                bill = _OrderBillRow(total=amounts.total, discount=amounts.discount, amount_due=amounts.amount_due)
+                bill = _OrderBillRow(
+                    total=amounts.total, discount=amounts.discount, amount_due=amounts.amount_due,
+                    packaging_charge=amounts.packaging_charge, delivery_charge=amounts.delivery_charge,
+                )
             else:
                 bill = order.bill
                 if bill is None:
@@ -1270,6 +1313,8 @@ class OrderRepository:
                 raise OrderConflict(f"Submitted order total does not match the order total of {bill.total}")
             if amount_due is None and order.promo_code is not None:
                 raise InvalidCheckout("amount_due is required when a promo code is applied")
+            if amount_due is None and (bill.packaging_charge != "0.00" or bill.delivery_charge != "0.00"):
+                raise InvalidCheckout("amount_due is required when additional charges are applied")
             if amount_due is not None and amount_due != bill.amount_due:
                 raise OrderConflict(f"Submitted amount due does not match the amount due of {bill.amount_due}")
 
@@ -1285,6 +1330,8 @@ class OrderRepository:
                 items=items,
                 promo_code=order.promo_code,
                 discount=bill.discount,
+                packaging_charge=bill.packaging_charge,
+                delivery_charge=bill.delivery_charge,
                 amount_due=bill.amount_due,
                 settled=bill.amount_due == "0.00",
             )
@@ -1375,12 +1422,30 @@ class OrderRepository:
                     discount_paise = min(percentage_discount, promo.discount_paise)
             elif require_eligible:
                 raise InvalidPromoCode(reason)
+        amount_due_paise = (
+            total_paise - discount_paise
+            + _rupees_to_paise(order.packaging_charge) + _rupees_to_paise(order.delivery_charge)
+        )
+        if amount_due_paise > SQLITE_INTEGER_MAX:
+            raise InvalidCheckout("Amount due must be within the supported rupee range")
         return BillAmounts(
             code=promo.code if promo is not None else None,
             total=_format_rupees(total_paise),
             discount=_format_rupees(discount_paise),
-            amount_due=_format_rupees(total_paise - discount_paise),
+            packaging_charge=order.packaging_charge,
+            delivery_charge=order.delivery_charge,
+            amount_due=_format_rupees(amount_due_paise),
         )
+
+    def set_bill_charges(self, order_id: int, charges: BillChargesUpdate) -> BillAmounts:
+        with Session(self._engine) as session, session.begin():
+            order = self._lock_in_progress_order(session, order_id)
+            if order.type == "dine_in" and charges.delivery_charge != "0.00":
+                raise InvalidCheckout("Delivery charges are only available for takeaway orders")
+            order.packaging_charge = charges.packaging_charge
+            order.delivery_charge = charges.delivery_charge
+            promo = session.get(_PromoCodeRow, order.promo_code) if order.promo_code is not None else None
+            return self._bill_amounts(order, promo)
 
     def set_bill_promo(self, order_id: int, code: str | None) -> BillAmounts:
         with Session(self._engine) as session, session.begin():

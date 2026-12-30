@@ -219,6 +219,7 @@ CAPTAIN_SCOPED_ROUTES = {
     ("patch", "/orders/{order_id}/items/{line_id}"),
     ("post", "/orders/{order_id}/checkout"),
     ("put", "/orders/{order_id}/promo-code"),
+    ("put", "/orders/{order_id}/charges"),
     ("post", "/orders/{order_id}/payment"),
     ("post", "/orders/{order_id}/payments"),
     ("patch", "/orders/{order_id}/payments/upi-reference"),

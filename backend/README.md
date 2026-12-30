@@ -38,6 +38,10 @@ Admins can upload JPG, PNG, and WebP photos in Add/Edit item. The browser upload
 For CSV imports, upload photos in the import dialog first, then put their exact filenames in `image_url` (for example `paneer.jpg`). Choose the CSV afterward and review before saving. Existing hosted URLs continue to work and are not copied to Cloudinary. Filenames must be unique within an import. A missing filename blocks preview. Successfully uploaded images remain in Cloudinary if the form is cancelled or the image is replaced; cleanup is manual in the Cloudinary media library. This release stores URLs and does not automatically delete shared assets.
 
 
+## Optional bill charges
+
+Optional bill charges are added automatically at startup to existing orders and finalized bills, with zero defaults that preserve historical totals. Restart the backend after updating to apply this repeatable SQLite/PostgreSQL schema upgrade. See [billing charges](../features/checkout-and-payment.md#optional-delivery-and-packaging-charges).
+
 ## Expense update and receipt storage
 
 Restart the backend after updating: startup adds `expense_reports.spend_method`

@@ -295,6 +295,8 @@ interface FinalizedBill {
     total: string;
     promo_code: string | null;
     discount: string;
+    packaging_charge: string;
+    delivery_charge: string;
     amount_due: string;
     settled: boolean;
 }
@@ -307,6 +309,11 @@ export interface OrderBilling extends FinalizedBill, CheckoutAttribution {
     payment: Payment | null;
     payments: PaymentInput[];
     upi_reference_request?: UpiReferenceRequest | null;
+}
+
+export interface BillCharges {
+    packaging_charge: string;
+    delivery_charge: string;
 }
 
 /** Server-side limit on entries per batch request. */
@@ -577,6 +584,10 @@ export const api = {
     abandonOrder: (orderId: number, reason: string) => request<void>(`/orders/${orderId}/abandon`, { method: "POST", body: JSON.stringify({ reason }) }),
     checkoutOrder: (orderId: number, checkout: CheckoutInput) =>
         request<FinalizedBill>(`/orders/${orderId}/checkout`, { method: "POST", body: JSON.stringify(checkout) }),
+    setOrderCharges: (orderId: number, charges: BillCharges) =>
+        request<BillCharges & { total: string; discount: string; amount_due: string }>(`/orders/${orderId}/charges`, {
+            method: "PUT", body: JSON.stringify(charges),
+        }),
     recordOrderPayment: (orderId: number, payment: PaymentInput) =>
         request<Payment>(`/orders/${orderId}/payment`, { method: "POST", body: JSON.stringify(payment) }),
     recordOrderSplitPayment: (orderId: number, payments: PaymentInput[]) =>

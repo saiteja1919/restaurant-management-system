@@ -8,6 +8,7 @@
 - Customer name, phone number, and email are independently optional. Empty and whitespace-only values are treated as absent.
 - Captains can place and manage orders at restaurants allocated to them, including adding, editing, or clearing customer details, adding items, changing quantities, and removing items. Adding an item requires no comment. Removal comments are optional.
 - Taxes and service charge are yet to be confirmed.
+- Packaging charges are optional for both dine-in and takeaway bills. Delivery charges are optional for takeaway bills only; dine-in never shows a delivery field. Blank fields mean zero charges.
 
 ## Order lifecycle
 
@@ -18,6 +19,8 @@ Placing an order saves it and its items in the database with status `in_progress
 From a location's **Tables** page, choose **Takeaway order**. Starting a takeaway order opens it in the order editor. **Find order** opens either order type by invoice number at the selected location. While an order is in progress, staff can add or remove items, change quantities, update customer details, apply or clear a promo code, or abandon the order with a reason. Staff can finalize the bill and record payment from the same screen.
 
 ## Order summary
+
+Before finalizing an order, staff can choose **Additional charges** to save or clear optional charges. The summary and printed bill show each nonzero charge separately. Charges remain editable while the order is in progress and are locked at checkout. See [charge scenarios](../frontend/tests/bill-charges.feature) and [checkout rules](checkout-and-payment.md#optional-delivery-and-packaging-charges).
 
 The **Order summary** combines saved entries with the same menu item, portion, and saved unit price. For example, two Half sandwiches saved first and one saved later appear as one row with a quantity of three. Different portions and saved unit prices appear on separate rows. Receipts use the same grouping for dine-in and takeaway orders.
 
@@ -43,7 +46,7 @@ Admins see **Accounting** in the same navigation slot. It opens **Invoices and e
 
 | Table | Columns | Constraints |
 | --- | --- | --- |
-| `orders` | `id`, `restaurant_id`, `type`, `status`, `invoice_number`, `table_number`, `customer_name`, `customer_phone`, `customer_email`, `promo_code`, `abandonment_reason`, `created_at` | `id` is the primary key. `restaurant_id` references `restaurants.id`. Every order has an invoice number unique within its location. A `takeaway` order has a `null` table number. A `dine_in` order has a positive table number. The pair `(restaurant_id, invoice_number)` is unique and `(restaurant_id, table_number)` is indexed. Status is `in_progress`, `abandoned`, or `checked_out`. Customer name, phone, and email are nullable. The optional `promo_code` references `promo_codes.code`. |
+| `orders` | `id`, `restaurant_id`, `type`, `status`, `invoice_number`, `table_number`, `customer_name`, `customer_phone`, `customer_email`, `promo_code`, `packaging_charge`, `delivery_charge`, `abandonment_reason`, `created_at` | `id` is the primary key. `restaurant_id` references `restaurants.id`. Every order has an invoice number unique within its location. A `takeaway` order has a `null` table number. A `dine_in` order has a positive table number. The pair `(restaurant_id, invoice_number)` is unique and `(restaurant_id, table_number)` is indexed. Status is `in_progress`, `abandoned`, or `checked_out`. Customer name, phone, and email are nullable. The optional `promo_code` references `promo_codes.code`. Charges are decimal rupee strings defaulting to `0.00`; dine-in delivery is zero. |
 | `order_items` | `id`, `order_id`, `menu_item_id`, `portion`, `quantity`, `unit_price_paise`, `comment`, `removed`, `removal_comment` | `id` is the primary key. `order_id` references `orders.id` and `menu_item_id` references `menu_items.id`. Quantity is positive. The unit price records the restaurant's price in whole paise when the line was added: its own price when it has one, otherwise the menu price. Comments on additions and removals are nullable. Removed lines are kept so their comments are preserved. |
 | `restaurant_invoice_counters` | `restaurant_id`, `last_invoice_number` | `restaurant_id` is the primary key and references `restaurants.id`. The sequence is shared by dine-in and takeaway orders at that location. The counter and new order are saved in the same transaction. |
 
@@ -77,7 +80,8 @@ The startup migration replaces the old `pickup_number` column with `invoice_numb
 | `POST /orders/{order_id}/items/{line_id}/remove` | Remove a line from an in-progress order. Accepts an optional body with `comment`. Returns `204`. |
 | `POST /orders/{order_id}/abandon` | Mark an in-progress order abandoned, recording the signed-in user and server time. Requires a nonblank `reason` and returns `204`. Already-abandoned orders return `409`. Order lookups return the saved `abandonment_reason`. |
 | `PUT /orders/{order_id}/promo-code` | Apply, replace, or remove a promo code on an in-progress order. Returns a preview of the discount and amount due. |
-| `POST /orders/{order_id}/checkout` | Finalize the bill and its promo discount. Requires the pre-discount `order_total` and, when a promo is applied, `amount_due`. A retry with matching amounts returns the saved bill. |
+| `PUT /orders/{order_id}/charges` | Replace optional `packaging_charge` and `delivery_charge` using nonnegative decimal rupee strings. Omitted charges default to zero. Delivery must be zero for dine-in. Returns the updated bill amounts; only in-progress orders can change charges. |
+| `POST /orders/{order_id}/checkout` | Finalize the bill, promo discount, and charges. Requires the item subtotal as `order_total` and, when a promo or nonzero charges are applied, `amount_due`. A retry with matching amounts returns the saved bill. |
 
 The server sets `type` from the order creation route and includes it in order responses.
 

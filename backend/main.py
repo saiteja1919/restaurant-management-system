@@ -73,6 +73,7 @@ from menus import (
 )
 from money import RupeeAmount, format_rupees, rupees_to_paise
 from orders import (
+    BillChargesUpdate,
     AccountingPage,
     BillAmounts,
     BillPromoUpdate,
@@ -111,6 +112,7 @@ from orders import (
     UpiReferenceSubmission,
     UpiReferenceUpdate,
     migrate_checkout_attribution,
+    migrate_bill_charges,
     migrate_abandonment_attribution,
     migrate_order_invoice_numbers,
     migrate_promo_codes,
@@ -146,6 +148,7 @@ async def lifespan(
     try:
         migrate_order_invoice_numbers(engine)
         Base.metadata.create_all(engine)
+        migrate_bill_charges(engine)
         migrate_expense_reports(engine)
         migrate_archived_restaurants(engine)
         migrate_checkout_attribution(engine)
@@ -787,6 +790,11 @@ def list_order_promo_suggestions(order_id: int, repository: Orders) -> list[Prom
 @app.put("/orders/{order_id}/promo-code", dependencies=[Depends(require_order_access)])
 def set_bill_promo(order_id: int, promo: BillPromoUpdate, repository: Orders) -> BillAmounts:
     return repository.set_bill_promo(order_id, promo.code)
+
+
+@app.put("/orders/{order_id}/charges", dependencies=[Depends(require_order_access)])
+def set_bill_charges(order_id: int, charges: BillChargesUpdate, repository: Orders) -> BillAmounts:
+    return repository.set_bill_charges(order_id, charges)
 
 
 @app.post("/orders/{order_id}/payment", dependencies=[Depends(require_order_access)], response_model_exclude_none=True)
