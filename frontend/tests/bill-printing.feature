@@ -71,6 +71,22 @@ Feature: Print finalized bills and receipts
     Then all items print in order across the page boundary
     And the final item and the complete totals are visible on the printout
 
+  @manual
+  Scenario Outline: Print directly to a paired 58 mm Bluetooth printer
+    Given a 58 mm ESC/POS printer with Bluetooth Classic Serial Port Profile is paired with my Android phone
+    And I have opened the app over HTTPS in Chrome 138 or newer
+    And I am viewing a <document> with a discount, a long item name, and enough items for a long receipt
+    When I choose "Print via Bluetooth (58 mm)" and select the printer in Chrome's device picker
+    Then the printer prints the invoice number, all items in order, the discount, and the <total label>
+    And the long item name wraps within the printable area
+    And the rupee symbol and amounts are legible and complete
+    And the printout omits customer contact details and payment references
+
+    Examples:
+      | document              | total label |
+      | finalized unpaid bill | Amount due  |
+      | paid receipt          | Final total |
+
   Scenario Outline: Return to billing immediately after recording payment
     Given I am collecting payment for a finalized <order type> bill
     When the full balance is successfully recorded using <payment>

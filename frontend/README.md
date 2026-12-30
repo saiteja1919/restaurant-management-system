@@ -83,6 +83,16 @@ Paneer Tikka,Starters,Char-grilled cottage cheese with mint chutney,,,180.00,320
 `GET /menus` is restricted to admins. Captains can only access menus served at one of their allocated restaurants.
 
 
+## Direct Bluetooth bill and receipt printing
+
+Direct printing on Android requires Chrome 138 or newer, an HTTPS origin (or `localhost` for development), and a paired 58 mm ESC/POS printer that exposes the standard Bluetooth Classic Serial Port Profile. The print layout uses a 48 mm printable area. [Chrome Web Serial support](https://developer.chrome.com/release-notes/138#web_serial_over_bluetooth_on_android)
+
+1. Pair the printer in Android Bluetooth settings.
+2. Open a finalized bill or paid receipt and tap **Print via Bluetooth (58 mm)**. Select the printer in Chrome's device picker. The app remembers the selection while the page stays open. Use **Change Bluetooth printer** to choose another device.
+3. For UAT, print a regular bill and a longer bill with a discount and a long item name. Check that item names wrap, both edges fit, and each line amount, the rupee symbol, the discount, and the final total are readable.
+
+**Print bill** and **Print receipt** open the system print dialog. To test direct printing against a local dev server from the phone, forward device port `5173` to `127.0.0.1:5173` over USB and open `http://localhost:5173` in Android Chrome. [Chrome USB port forwarding](https://developer.chrome.com/docs/devtools/remote-debugging/local-server)
+
 ## Billing completion and expenses
 
 After a successful payment, dine-in returns to the location's tables and takeaway returns to a fresh bill. Open the paid bill from Orders to reprint it.

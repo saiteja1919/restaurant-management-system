@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CheckCircle, Edit01, Minus, Plus, SearchLg, SlashCircle01, Trash01 } from "@untitledui/icons";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Badge } from "@/components/base/badges/badges";
@@ -7,6 +7,7 @@ import { ButtonUtility } from "@/components/base/buttons/button-utility";
 import { Input } from "@/components/base/input/input";
 import { InputNumber } from "@/components/base/input/input-number";
 import { NativeSelect } from "@/components/base/select/select-native";
+import { BluetoothReceiptButton } from "@/components/billing/bluetooth-receipt-button";
 import { CheckoutDetails } from "@/components/billing/checkout-details";
 import { PaymentModal } from "@/components/billing/payment-modal";
 import { PromoCodePicker } from "@/components/billing/promo-code-picker";
@@ -52,56 +53,60 @@ const FinalizedInvoice = ({ order, items, bill, itemName, restaurantName, label,
     backLabel: string;
     onUpdate: () => Promise<void>;
     paymentAction?: ReactNode;
-}) => (
-    <section aria-label={bill.settled ? "Receipt" : "Bill"} className="receipt-print mx-auto flex max-w-md flex-col gap-5 rounded-2xl bg-primary p-6 shadow-xs ring-1 ring-secondary">
-        <div className="flex flex-col items-center gap-2 text-center">
-            {bill.settled && <CheckCircle className="receipt-screen-only size-10 text-fg-success-primary" aria-hidden="true" />}
-            {restaurantName && <p className="font-semibold text-primary">{restaurantName}</p>}
-            <h1 className={cx("text-xl font-semibold text-primary", (!bill.settled || bill.payments.length > 0) && "receipt-screen-only")}>
-                {bill.payments.length ? `${formatRupees(bill.amount_due)} received` : bill.settled ? "Order settled" : "Awaiting payment"}
-            </h1>
-            {bill.settled && (
-                <p className={cx("text-sm text-tertiary", bill.payments.length > 0 && "receipt-screen-only")}>
-                    {bill.payments.length ? bill.payments.map((payment) => `${paymentLabels[payment.method]}: ${formatRupees(payment.amount)}`).join(" · ") : "Zero balance"}
-                </p>
-            )}
-            <p className="text-sm text-tertiary">{label}</p>
-            <CheckoutDetails checkout={bill} separateLines />
-            {order.customer_name && <p className="text-sm text-tertiary">{order.customer_name}</p>}
-            {(order.customer_phone || order.customer_email) && (
-                <p className="receipt-screen-only text-sm text-tertiary">{[order.customer_phone, order.customer_email].filter(Boolean).join(" · ")}</p>
-            )}
-        </div>
-        <ul className="divide-y divide-secondary border-y border-secondary">
-            {items.map((item) => (
-                <li key={item.key} className="flex justify-between gap-3 py-2 text-sm">
-                    <div className="min-w-0 text-secondary">
-                        <p>{itemName(item.menuItemId)} <span className="text-tertiary">{portionName(item.portion)}</span></p>
-                        <p className="text-tertiary tabular-nums">{item.quantity} × {formatRupees(item.unitPrice)}</p>
-                    </div>
-                    <span className="text-primary tabular-nums">{formatRupees(lineTotal(item))}</span>
-                </li>
-            ))}
-        </ul>
-        <BillTotals bill={bill} />
-        {bill.payments.filter((payment) => payment.method === "upi").map((payment) => (
-            <div key={order.id} className="receipt-screen-only">
-                <UpiReference
-                    orderId={order.id} invoiceNumber={order.invoice_number}
-                    reference={payment.upi_reference} review={bill.upi_reference_request} onChange={onUpdate}
-                />
+}) => {
+    const receipt = useRef<HTMLElement>(null);
+    return (
+        <section ref={receipt} aria-label={bill.settled ? "Receipt" : "Bill"} className="receipt-print mx-auto flex max-w-md flex-col gap-5 rounded-2xl bg-primary p-6 shadow-xs ring-1 ring-secondary">
+            <div data-thermal-header className="flex flex-col items-center gap-2 text-center">
+                {bill.settled && <CheckCircle className="receipt-screen-only size-10 text-fg-success-primary" aria-hidden="true" />}
+                {restaurantName && <p className="font-semibold text-primary">{restaurantName}</p>}
+                <h1 className={cx("text-xl font-semibold text-primary", (!bill.settled || bill.payments.length > 0) && "receipt-screen-only")}>
+                    {bill.payments.length ? `${formatRupees(bill.amount_due)} received` : bill.settled ? "Order settled" : "Awaiting payment"}
+                </h1>
+                {bill.settled && (
+                    <p className={cx("text-sm text-tertiary", bill.payments.length > 0 && "receipt-screen-only")}>
+                        {bill.payments.length ? bill.payments.map((payment) => `${paymentLabels[payment.method]}: ${formatRupees(payment.amount)}`).join(" · ") : "Zero balance"}
+                    </p>
+                )}
+                <p className="text-sm text-tertiary">{label}</p>
+                <CheckoutDetails checkout={bill} separateLines />
+                {order.customer_name && <p className="text-sm text-tertiary">{order.customer_name}</p>}
+                {(order.customer_phone || order.customer_email) && (
+                    <p className="receipt-screen-only text-sm text-tertiary">{[order.customer_phone, order.customer_email].filter(Boolean).join(" · ")}</p>
+                )}
             </div>
-        ))}
-        <div className="receipt-screen-only flex flex-col gap-3">
-            <Button size="lg" onClick={() => window.print()}>{bill.settled ? "Print receipt" : "Print bill"}</Button>
-            {paymentAction}
-            <Button size="lg" color="secondary" href={backHref}>{backLabel}</Button>
-        </div>
-    </section>
-);
+            <ul data-thermal-items className="divide-y divide-secondary border-y border-secondary">
+                {items.map((item) => (
+                    <li key={item.key} className="flex justify-between gap-3 py-2 text-sm">
+                        <div className="min-w-0 text-secondary">
+                            <p>{itemName(item.menuItemId)} <span className="text-tertiary">{portionName(item.portion)}</span></p>
+                            <p className="text-tertiary tabular-nums">{item.quantity} × {formatRupees(item.unitPrice)}</p>
+                        </div>
+                        <span className="text-primary tabular-nums">{formatRupees(lineTotal(item))}</span>
+                    </li>
+                ))}
+            </ul>
+            <BillTotals bill={bill} />
+            {bill.payments.filter((payment) => payment.method === "upi").map((payment) => (
+                <div key={order.id} className="receipt-screen-only">
+                    <UpiReference
+                        orderId={order.id} invoiceNumber={order.invoice_number}
+                        reference={payment.upi_reference} review={bill.upi_reference_request} onChange={onUpdate}
+                    />
+                </div>
+            ))}
+            <div className="receipt-screen-only flex flex-col gap-3">
+                <Button size="lg" onClick={() => window.print()}>{bill.settled ? "Print receipt" : "Print bill"}</Button>
+                <BluetoothReceiptButton receipt={receipt} />
+                {paymentAction}
+                <Button size="lg" color="secondary" href={backHref}>{backLabel}</Button>
+            </div>
+        </section>
+    );
+};
 
 const BillTotals = ({ bill }: { bill: OrderBilling }) => (
-    <dl className="flex flex-col gap-2 border-t border-secondary pt-4 text-sm tabular-nums">
+    <dl data-thermal-totals className="flex flex-col gap-2 border-t border-secondary pt-4 text-sm tabular-nums">
         <div className="flex justify-between text-secondary">
             <dt>Subtotal</dt>
             <dd>{formatRupees(bill.total)}</dd>
