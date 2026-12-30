@@ -15,7 +15,12 @@ if __name__ == "__main__":
         creationflags=subprocess.CREATE_NEW_CONSOLE,
     )
     subprocess.Popen(
-        ["cmd.exe", "/d", "/k", "npm.cmd", "run", "dev"],
+        # Windows can reuse the PID recorded in a stale Vite lock. The fixed
+        # port still prevents another dev server from listening on this address.
+        [
+            "cmd.exe", "/d", "/k", "npm.cmd", "run", "dev", "--",
+            "--host", "127.0.0.1", "--strictPort", "--bypass-lock",
+        ],
         cwd=project_root / "frontend",
         creationflags=subprocess.CREATE_NEW_CONSOLE,
     )
