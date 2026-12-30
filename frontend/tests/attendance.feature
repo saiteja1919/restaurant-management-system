@@ -1,6 +1,135 @@
 @frontend @attendance
 Feature: Manage and record branch attendance in the web app
 
+  Rule: All restaurants shows staff together without losing branch identity
+
+    Scenario Outline: View all accessible restaurants in attendance
+      Given I am signed in with access to "Riverside" and "Hilltop"
+      When I open "<view>" and choose "All restaurants"
+      Then staff from both branches are visible with restaurant names and locations
+      And staff from restaurants I cannot access are absent
+      When I reload the page
+      Then "All restaurants" remains selected
+
+      Examples:
+        | view      |
+        | Daily log |
+        | Report    |
+
+    Scenario: Record a punch for a staff member from the combined daily log
+      Given I am viewing today's attendance for "All restaurants"
+      And "Sita" belongs to "Hilltop"
+      When I expand "Sita" and choose "Check in"
+      Then the punch is saved under "Hilltop" for Sita's roster ID
+      And archived-branch history stays readable without new-punch actions
+
+    Scenario: Filter and export a combined report
+      Given I am viewing "All restaurants" in the attendance report
+      When I choose a person from "Hilltop" and a month
+      Then the report includes only that roster member's work for the selected month
+      When I download the PDF
+      Then its heading and filename identify the all-restaurants scope
+      And its summaries and daily breakdowns identify the employee's branch
+
+    Scenario: Switch scope without carrying a person from another branch
+      Given I selected a person in an all-restaurants week report
+      When I select "Riverside" in the restaurant filter
+      Then the person filter resets to "All staff"
+      And the selected week and reference date remain unchanged
+
+    Scenario: View all roster members in Staff
+      Given I am an admin in "Staff → Attendance roster"
+      When I choose "All restaurants"
+      Then every roster member is shown with their restaurant label
+      And adding a member requires selecting a single restaurant
+      And editing an existing member retains that member's restaurant
+
+  Rule: Attendance reports are discoverable and filterable
+
+    Scenario Outline: Download a filtered report directly as a PDF
+      Given I am viewing a loaded "<period>" attendance report for "<person>" at "Riverside"
+      When I choose "Download PDF"
+      Then a PDF file downloads using the same branch, reference date, period, and person filter
+      And it includes days worked, hours worked, OT, incomplete days, and all daily breakdowns
+      And the current page filters are unchanged
+
+      Examples:
+        | period | person    |
+        | Date   | All staff |
+        | Week   | Sita      |
+        | Month  | All staff |
+
+    Scenario: Show download progress and allow a retry after failure
+      Given I have loaded an attendance report
+      When I download it as a PDF
+      Then the download action shows progress and prevents duplicate requests
+      When the download fails
+      Then the report stays visible with a download error
+      And I can retry the PDF download
+
+    Scenario: Download a valid empty attendance report
+      Given I have loaded a report with no staff in the selected period
+      When I choose "Download PDF"
+      Then a PDF downloads with zero totals and a no-data message
+
+    Scenario: Prevent downloading a report that is still loading or failed
+      Given the selected attendance report is loading or unavailable
+      Then "Download PDF" is disabled
+
+    Scenario: Open the report from Attendance
+      Given I am viewing Attendance for "Riverside"
+      When I choose "Report" beside "Daily log"
+      Then I see "All staff" and "Date" selected for today in the restaurant's time zone
+      And the report shows days worked, hours worked, OT, and incomplete days for each person
+
+    Scenario Outline: Filter a person by a date, week, or month
+      Given I am viewing the attendance report for "Riverside"
+      When I choose "Sita" and "<period>" with reference date 2026-12-23
+      Then the report shows only "Sita" from <start> through <end>
+      And I can expand her daily breakdown to see assigned hours, worked hours, and OT
+      When I reload the page
+      Then the restaurant, person, period, and reference date remain selected
+
+      Examples:
+        | period | start      | end        |
+        | Date   | 2026-12-23 | 2026-12-23 |
+        | Week   | 2026-12-21 | 2026-12-27 |
+        | Month  | 2026-12-01 | 2026-12-31 |
+
+    Scenario: Keep incomplete punches visible without inventing hours
+      Given a staff member has only a check-in in the selected report period
+      When I open the attendance report
+      Then that person has zero completed hours and an incomplete-day warning
+      And a person with no punches has zero days, worked hours, and OT
+
+    Scenario: Show reports within a phone screen
+      Given I open the attendance report in a 320px wide viewport
+      When I choose all staff for a month
+      Then filters and person summaries fit the screen
+      And the daily breakdown can be read without making the page scroll sideways
+
+  Rule: Admins assign normal hours and schedule later changes
+
+    Scenario: Set a ten-hour assignment while adding staff
+      Given I am adding a roster member as an admin
+      Then "Normal working hours" defaults to 11
+      When I change it to 10 and save the staff member
+      Then their roster entry shows 10 normal hours per day
+
+    Scenario: Schedule eleven hours without rewriting ten-hour attendance
+      Given I am editing a staff member who has a 10-hour assignment
+      When I change normal working hours to 11
+      Then "Effective from" defaults to tomorrow in the restaurant's time zone
+      And I see the existing assignment history
+      When I save the change for tomorrow
+      Then the roster shows the scheduled 11-hour assignment
+      And earlier attendance reports keep the 10-hour assignment and original OT
+
+    Scenario: Leave an assignment unchanged when editing a name
+      Given I am editing a roster member's name
+      When I save a new name without changing their hours
+      Then the employee identity and working-hour assignments remain unchanged
+
   Rule: Captains use the daily attendance log for their assigned restaurants
 
     Scenario: Open attendance for an assigned restaurant

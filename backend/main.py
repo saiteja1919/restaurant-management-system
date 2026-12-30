@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Query, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.security import HTTPBearer
 from pydantic import AwareDatetime, BaseModel
 
@@ -16,6 +16,8 @@ from attendance import (
     AttendanceConflict,
     AttendanceDay,
     AttendanceNotFound,
+    AttendanceInvalid,
+    AttendanceReport,
     AttendanceRepository,
     Punch,
     PunchCorrectionInput,
@@ -23,6 +25,8 @@ from attendance import (
     RosterInput,
     RosterMember,
     RosterUpdate,
+    ReportPeriod,
+    migrate_attendance_work_hours,
 )
 from auth import (
     TOKEN_LIFETIME,
@@ -33,6 +37,7 @@ from auth import (
     require_restaurant_access,
     require_valid_token,
 )
+from attendance_pdf import attendance_pdf_filename, build_attendance_pdf
 from database import SQLITE_INTEGER_MAX, Base, create_database_engine, get_database_url
 from expenses import (
     ExpenseReceiptInput,
@@ -148,6 +153,7 @@ async def lifespan(
     try:
         migrate_order_invoice_numbers(engine)
         Base.metadata.create_all(engine)
+        migrate_attendance_work_hours(engine)
         migrate_bill_charges(engine)
         migrate_expense_reports(engine)
         migrate_archived_restaurants(engine)
@@ -204,6 +210,11 @@ async def attendance_conflict(_: Request, error: Exception) -> JSONResponse:
     return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={"detail": str(error)})
 
 
+@app.exception_handler(AttendanceInvalid)
+async def attendance_invalid(_: Request, error: Exception) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": str(error)})
+
+
 @admin.get("/attendance/roster")
 def list_attendance_roster(repository: Attendance) -> list[RosterMember]:
     return repository.list_roster()
@@ -222,6 +233,29 @@ def update_attendance_member(member_id: AttendanceId, changes: RosterUpdate, rep
 @app.get("/restaurants/{restaurant_id}/attendance", dependencies=[RestaurantAccess])
 def get_attendance_day(restaurant_id: AttendanceId, repository: Attendance, day: date | None = None) -> AttendanceDay:
     return repository.get_day(restaurant_id, day)
+
+
+@app.get("/attendance")
+def get_all_attendance_day(repository: Attendance, user: CurrentUser, day: date | None = None) -> AttendanceDay:
+    return repository.get_day(None, day, restaurant_ids=None if user.role == Role.ADMIN else user.restaurant_ids)
+
+
+@app.get("/restaurants/{restaurant_id}/attendance/report", dependencies=[RestaurantAccess])
+def get_attendance_report(
+    restaurant_id: AttendanceId, repository: Attendance, period: ReportPeriod = ReportPeriod.DAY,
+    day: date | None = None, member_id: Annotated[int | None, Query(ge=1, le=SQLITE_INTEGER_MAX)] = None,
+) -> AttendanceReport:
+    return repository.get_report(restaurant_id, period, day, member_id)
+
+
+@app.get("/attendance/report")
+def get_all_attendance_report(
+    repository: Attendance, user: CurrentUser, period: ReportPeriod = ReportPeriod.DAY,
+    day: date | None = None, member_id: Annotated[int | None, Query(ge=1, le=SQLITE_INTEGER_MAX)] = None,
+) -> AttendanceReport:
+    return repository.get_report(
+        None, period, day, member_id, restaurant_ids=None if user.role == Role.ADMIN else user.restaurant_ids,
+    )
 
 
 @app.post(
@@ -327,6 +361,33 @@ def get_repository(request: Request) -> RestaurantMenuRepository:
 
 
 Repository = Annotated[RestaurantMenuRepository, Depends(get_repository)]
+
+
+@app.get("/attendance/report.pdf")
+def download_all_attendance_report_pdf(
+    report: Annotated[AttendanceReport, Depends(get_all_attendance_report)],
+    member_id: Annotated[int | None, Query(ge=1, le=SQLITE_INTEGER_MAX)] = None,
+) -> Response:
+    return Response(
+        content=build_attendance_pdf(report, None, member_id=member_id), media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{attendance_pdf_filename(report, member_id)}"', "Cache-Control": "no-store"},
+    )
+
+
+@app.get("/restaurants/{restaurant_id}/attendance/report.pdf", dependencies=[RestaurantAccess])
+def download_attendance_report_pdf(
+    restaurant_id: AttendanceId,
+    report: Annotated[AttendanceReport, Depends(get_attendance_report)],
+    restaurants: Repository,
+    member_id: Annotated[int | None, Query(ge=1, le=SQLITE_INTEGER_MAX)] = None,
+) -> Response:
+    restaurant = restaurants.get_restaurant(restaurant_id, include_archived=True)
+    if restaurant is None:
+        raise AttendanceNotFound("Restaurant not found")
+    return Response(
+        content=build_attendance_pdf(report, restaurant, member_id=member_id), media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{attendance_pdf_filename(report, member_id)}"', "Cache-Control": "no-store"},
+    )
 
 
 @admin.post("/restaurants", status_code=status.HTTP_201_CREATED)

@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router";
 import { DatePicker } from "@/components/application/date-picker/date-picker";
 import { TimePicker, type TimePickerValue, from24HourTime, to24HourTime } from "@/components/application/date-picker/time-picker";
 import { Badge } from "@/components/base/badges/badges";
+import { AttendanceReport } from "@/components/attendance/attendance-report";
 import { Button } from "@/components/base/buttons/button";
 import { ButtonUtility } from "@/components/base/buttons/button-utility";
 import { Input } from "@/components/base/input/input";
@@ -22,7 +23,7 @@ const summaryColumns = "grid grid-cols-[minmax(0,1fr)_auto_1rem] items-center ga
 
 type PunchDialog = { member: AttendanceRosterMember; punch?: AttendancePunch };
 
-const AttendanceLog = ({ restaurantId, isAdmin, restaurantPicker }: { restaurantId: number; isAdmin: boolean; restaurantPicker: ReactNode }) => {
+const AttendanceLog = ({ restaurantId, isAdmin, restaurantPicker }: { restaurantId?: number; isAdmin: boolean; restaurantPicker: ReactNode }) => {
     const historyId = useId();
     const [day, setDay] = useState<string>();
     const [nameSearch, setNameSearch] = useState("");
@@ -67,13 +68,16 @@ const AttendanceLog = ({ restaurantId, isAdmin, restaurantPicker }: { restaurant
 
     const save = async (memberId: number, punchKind: AttendancePunchKind, local?: string, correction?: AttendancePunch) => {
         if (!log || savingMember !== undefined) return;
+        const entry = log.entries.find(({ member }) => member.id === memberId);
+        if (!entry || (!correction && (!log.can_record || entry.can_record === false))) return;
+        const memberRestaurantId = entry.member.restaurant_id;
         setSavingMember(memberId);
         setSaveError(undefined);
         try {
             if (correction && local) {
-                await api.correctAttendancePunch(restaurantId, memberId, correction.id, { local_time: local, reason: reason.trim() });
+                await api.correctAttendancePunch(memberRestaurantId, memberId, correction.id, { local_time: local, reason: reason.trim() });
             } else {
-                await api.addAttendancePunch(restaurantId, memberId, { day: log.day, kind: punchKind, ...(local && { local_time: local }) });
+                await api.addAttendancePunch(memberRestaurantId, memberId, { day: log.day, kind: punchKind, ...(local && { local_time: local }) });
             }
             closeDialog();
         } catch (err) {
@@ -143,7 +147,8 @@ const AttendanceLog = ({ restaurantId, isAdmin, restaurantPicker }: { restaurant
                         <span className="text-right">Latest</span>
                     </div>
                     <ul className="divide-y divide-secondary">
-                        {entries.map(({ member, punches }) => {
+                        {entries.map(({ member, punches, can_record }) => {
+                            const branch = log.restaurants?.find((restaurant) => restaurant.id === member.restaurant_id);
                             const latest = punches.at(-1);
                             const needsCheckout = latest?.kind === "check_in";
                             const next = needsCheckout ? "check_out" : "check_in";
@@ -165,7 +170,14 @@ const AttendanceLog = ({ restaurantId, isAdmin, restaurantPicker }: { restaurant
                                         )}
                                         onClick={() => setExpandedMember(isExpanded ? undefined : member.id)}
                                     >
-                                        <span className="col-span-2 min-w-0 text-sm font-semibold break-words text-primary sm:col-span-1">{member.name}</span>
+                                        <span className="col-span-2 min-w-0 text-sm font-semibold break-words text-primary sm:col-span-1">
+                                            {member.name}
+                                            {restaurantId === undefined && (
+                                                <span className="mt-1 block text-xs font-normal break-words text-tertiary">
+                                                    {branch ? `${branch.name} · ${branch.location}` : `Restaurant #${member.restaurant_id}`}
+                                                </span>
+                                            )}
+                                        </span>
                                         <span className="col-start-1 row-start-2 min-w-0 sm:col-start-auto sm:row-start-auto">
                                             <Badge color={statusColor} size="sm">
                                                 {status}
@@ -197,7 +209,7 @@ const AttendanceLog = ({ restaurantId, isAdmin, restaurantPicker }: { restaurant
                                     <div id={panelId} hidden={!isExpanded} className="px-3 pt-2 pb-4 sm:px-5">
                                         {isExpanded && (
                                             <>
-                                                {log.can_record && (
+                                                {log.can_record && can_record !== false && (
                                                     <div className="flex flex-wrap gap-2">
                                                         {isToday && (
                                                             <Button
@@ -319,28 +331,52 @@ export const Attendance = () => {
     const [search, setSearch] = useSearchParams();
     const { data: restaurants, error, isLoading, reload } = useAsync(() => api.listRestaurants(true));
     const selected = search.get("restaurant");
+    const isReport = search.get("view") === "report";
+    const allRestaurants = selected === "all";
     const restaurant = selected === null ? restaurants?.[0] : restaurants?.find((branch) => String(branch.id) === selected);
     const restaurantPicker = !!restaurants?.length && (
         <NativeSelect
             label="Restaurant"
-            value={restaurant ? String(restaurant.id) : ""}
+            value={allRestaurants ? "all" : restaurant ? String(restaurant.id) : ""}
             options={[
-                ...(!restaurant ? [{ value: "", label: "Select a restaurant", disabled: true }] : []),
+                ...(!restaurant && !allRestaurants ? [{ value: "", label: "Select a restaurant", disabled: true }] : []),
+                { value: "all", label: "All restaurants" },
                 ...restaurants.map((branch) => ({ value: String(branch.id), label: `${branch.name} · ${branch.location}` })),
             ]}
-            onChange={(event) => setSearch({ restaurant: event.currentTarget.value })}
+            onChange={(event) => {
+                const next = new URLSearchParams(search);
+                next.set("restaurant", event.currentTarget.value);
+                next.delete("member");
+                setSearch(next);
+            }}
         />
     );
 
     return (
         <>
             <PageHeader title="Attendance" />
+            <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Attendance view">
+                {[{ value: "log", label: "Daily log" }, { value: "report", label: "Report" }].map((view) => (
+                    <Button key={view.value} color={isReport === (view.value === "report") ? "primary" : "secondary"}
+                        aria-pressed={isReport === (view.value === "report")} onClick={() => {
+                            const next = new URLSearchParams(search);
+                            next.set("view", view.value);
+                            setSearch(next);
+                        }}>
+                        {view.label}
+                    </Button>
+                ))}
+            </div>
             {error && <ErrorBanner error={error} onRetry={reload} />}
             {isLoading && !restaurants && <p className="text-sm text-tertiary">Loading restaurants…</p>}
             {restaurants?.length === 0 && <p className="text-sm text-tertiary">No restaurants are available.</p>}
             {!!restaurants?.length &&
-                (restaurant ? (
-                    <AttendanceLog key={restaurant.id} restaurantId={restaurant.id} restaurantPicker={restaurantPicker} isAdmin={user?.role === "admin"} />
+                (restaurant || allRestaurants ? (
+                    isReport ? (
+                        <AttendanceReport key={allRestaurants ? "all" : restaurant!.id} restaurantId={allRestaurants ? undefined : restaurant!.id} restaurantPicker={restaurantPicker} />
+                    ) : (
+                        <AttendanceLog key={allRestaurants ? "all" : restaurant!.id} restaurantId={allRestaurants ? undefined : restaurant!.id} restaurantPicker={restaurantPicker} isAdmin={user?.role === "admin"} />
+                    )
                 ) : (
                     <div className="max-w-sm space-y-3">
                         {restaurantPicker}

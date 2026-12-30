@@ -35,6 +35,13 @@ and [acceptance scenarios](backend/tests/expense_reports.feature).
 
 ## Branch attendance
 
+- Combined daily-log, JSON-report, and PDF endpoints scope restaurant IDs on the server using the current user's allocations. Admins can include all branches and archived history. Combined responses use a null restaurant ID and include accessible restaurant metadata. Daily entries retain their own recording eligibility, and punches always use the member's real branch ID.
+
+- Generate authenticated attendance PDF downloads on the backend with ReportLab, reusing the JSON report calculation and branch access rules. Return an attachment with no-store caching; render repeating table headers, page numbers, wrapped text, and the complete filtered daily breakdown. Fetch the PDF as a Blob with the existing bearer header, using the loaded report date to preserve filter consistency.
+
+- Store each member's initial normal work duration in minutes (default 660), with later assignments in an effective-dated schedule table. Future changes do not rewrite the baseline or earlier assignments. Startup backfills the new baseline column on SQLite and PostgreSQL without rewriting punches.
+- Reports sum completed daily intervals in integer seconds, exclude breaks and unmatched check-ins, and apply OT per attendance date against that date's assignment. Only extra time above one hour qualifies; once qualified, all extra time counts. Period filters resolve to a local date, Monday–Sunday week, or calendar month and retain existing branch access rules.
+
 - Reuse existing restaurant IDs and enforce restaurant allocations on the server when captains read logs or record punches. Roster management and corrections to saved punches require admin access.
 - Keep employee identity separate from login identity. Use the selected date to keep former staff visible in historical logs for the time they were on the roster.
 - Store timestamps in UTC, with separate attendance and entry times, and keep the original recording account when an admin corrects a punch. The `ATTENDANCE_TIME_ZONE` backend setting defines the local attendance date for the deployment and defaults to `Asia/Kolkata`.

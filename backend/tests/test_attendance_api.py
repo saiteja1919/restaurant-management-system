@@ -45,7 +45,11 @@ def test_admin_roster_preserves_identity_and_captain_cannot_manage_it(client, at
     response = client.post(path, json=employee)
     assert response.status_code == 201
     member = response.json()
-    assert member == {"id": member["id"], "restaurant_id": riverside, "name": "Sita", "started_on": "2026-12-22", "ended_on": None}
+    assert member == {
+        "id": member["id"], "restaurant_id": riverside, "name": "Sita", "started_on": "2026-12-22", "ended_on": None,
+        "normal_work_minutes": 660, "work_schedules": [{"effective_from": "2026-12-22", "normal_work_minutes": 660}],
+        "schedule_change_from": "2026-12-23",
+    }
     member_path = f"{path}/{member['id']}"
     assert captain.patch(member_path, json={"deactivate": True}).status_code == 403
     assert client.patch(member_path, json={"restaurant_id": 2}).status_code == 422
@@ -53,6 +57,7 @@ def test_admin_roster_preserves_identity_and_captain_cannot_manage_it(client, at
     amended = client.patch(member_path, json={"name": "Sita Rao", "deactivate": True}).json()
     assert amended == {**member, "name": "Sita Rao", "ended_on": "2026-12-22"}
     set_time(8)
+    amended["schedule_change_from"] = "2026-12-24"
     assert client.patch(member_path, json={"deactivate": True}).json() == amended
     assert client.get(path).json() == [amended]
 

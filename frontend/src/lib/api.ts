@@ -15,6 +15,48 @@ export interface AttendanceRosterMember {
     name: string;
     started_on: string;
     ended_on: string | null;
+    normal_work_minutes: number;
+    work_schedules: { effective_from: string; normal_work_minutes: number }[];
+    schedule_change_from: string;
+}
+
+export type AttendanceReportPeriod = "day" | "week" | "month";
+
+export interface AttendanceReportFilters {
+    period?: AttendanceReportPeriod;
+    day?: string;
+    memberId?: number;
+}
+
+export interface AttendanceReportTotals {
+    days_worked: number;
+    worked_seconds: number;
+    overtime_seconds: number;
+    incomplete_days: number;
+}
+
+export interface AttendanceReport {
+    restaurant_id: number | null;
+    restaurants: Restaurant[];
+    period: AttendanceReportPeriod;
+    day: string;
+    date_from: string;
+    date_to: string;
+    today: string;
+    time_zone: string;
+    members: AttendanceRosterMember[];
+    entries: (AttendanceReportTotals & {
+        member: AttendanceRosterMember;
+        days: {
+            day: string;
+            normal_work_minutes: number;
+            worked_seconds: number;
+            overtime_seconds: number;
+            incomplete: boolean;
+            has_punches: boolean;
+        }[];
+    })[];
+    totals: AttendanceReportTotals;
 }
 
 export type AttendancePunchKind = "check_in" | "check_out";
@@ -30,12 +72,13 @@ export interface AttendancePunch {
 }
 
 export interface AttendanceDay {
-    restaurant_id: number;
+    restaurant_id: number | null;
+    restaurants: Restaurant[];
     day: string;
     today: string;
     time_zone: string;
     can_record: boolean;
-    entries: { member: AttendanceRosterMember; punches: AttendancePunch[] }[];
+    entries: { member: AttendanceRosterMember; punches: AttendancePunch[]; can_record: boolean }[];
 }
 
 export interface TableLayout {
@@ -352,7 +395,7 @@ export const session = {
 
 const cleanMessage = (msg: string) => msg.replace(/^Value error, /, "");
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, responseType: "json" | "blob" = "json"): Promise<T> {
     const token = session.getToken();
     let response: Response;
     try {
@@ -366,7 +409,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
     if (response.status === 204) return undefined as T;
 
-    const body = await response.json().catch(() => null);
+    const body = response.ok && responseType === "blob" ? await response.blob() : await response.json().catch(() => null);
 
     if (response.status === 401 && token && token === session.getToken()) {
         session.clear();
@@ -408,6 +451,14 @@ const accountingScopeParams = ({ restaurantId, from, before }: AccountingScope) 
     return params;
 };
 
+const attendanceReportParams = (filters: AttendanceReportFilters) => {
+    const params = new URLSearchParams();
+    if (filters.period) params.set("period", filters.period);
+    if (filters.day) params.set("day", filters.day);
+    if (filters.memberId !== undefined) params.set("member_id", String(filters.memberId));
+    return params;
+};
+
 export const api = {
     imageUploadSignature: () => request<{ upload_url: string; api_key: string; signature: string; params: Record<string, string> }>("/images/upload-signature", { method: "POST" }),
     login: (username: string, password: string) => request<LoginResult>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
@@ -416,11 +467,16 @@ export const api = {
     createUser: (input: UserInput) => request<User>("/users", { method: "POST", body: JSON.stringify(input) }),
     updateUser: (id: number, changes: UserUpdate) => request<User>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
     listAttendanceRoster: () => request<AttendanceRosterMember[]>("/attendance/roster"),
-    addAttendanceMember: (input: Pick<AttendanceRosterMember, "name" | "restaurant_id">) =>
+    addAttendanceMember: (input: Pick<AttendanceRosterMember, "name" | "restaurant_id"> & { normal_work_minutes?: number }) =>
         request<AttendanceRosterMember>("/attendance/roster", { method: "POST", body: JSON.stringify(input) }),
-    updateAttendanceMember: (id: number, changes: { name?: string; deactivate?: boolean }) =>
+    updateAttendanceMember: (id: number, changes: { name?: string; deactivate?: boolean; normal_work_minutes?: number; effective_from?: string }) =>
         request<AttendanceRosterMember>(`/attendance/roster/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
-    getAttendanceDay: (restaurantId: number, day?: string) => request<AttendanceDay>(`/restaurants/${restaurantId}/attendance${day ? `?day=${encodeURIComponent(day)}` : ""}`),
+    getAttendanceDay: (restaurantId?: number | null, day?: string) =>
+        request<AttendanceDay>(`${restaurantId == null ? "/attendance" : `/restaurants/${restaurantId}/attendance`}${day ? `?day=${encodeURIComponent(day)}` : ""}`),
+    getAttendanceReport: (restaurantId?: number | null, filters: AttendanceReportFilters = {}) =>
+        request<AttendanceReport>(`${restaurantId == null ? "/attendance/report" : `/restaurants/${restaurantId}/attendance/report`}?${attendanceReportParams(filters)}`),
+    getAttendanceReportPdf: (restaurantId?: number | null, filters: AttendanceReportFilters = {}) =>
+        request<Blob>(`${restaurantId == null ? "/attendance/report.pdf" : `/restaurants/${restaurantId}/attendance/report.pdf`}?${attendanceReportParams(filters)}`, undefined, "blob"),
     addAttendancePunch: (restaurantId: number, memberId: number, entry: { day: string; kind: AttendancePunchKind; local_time?: string }) =>
         request<AttendancePunch>(`/restaurants/${restaurantId}/attendance/${memberId}/punches`, { method: "POST", body: JSON.stringify(entry) }),
     correctAttendancePunch: (restaurantId: number, memberId: number, punchId: number, entry: { local_time: string; reason: string }) =>
