@@ -3,6 +3,30 @@ Feature: Record daily attendance by restaurant branch
   Admins manage the attendance roster. Captains record punches at their assigned
   restaurants. Admins can review and correct punches at any restaurant.
 
+  Rule: All restaurants combines only accessible branches
+
+    Scenario: Review every restaurant's staff together
+      Given I am an admin viewing attendance
+      When I choose "All restaurants"
+      Then the daily log shows accessible restaurants' staff with branch names and locations
+      And I can change the date or search by name
+      And a punch still records against the selected employee's own restaurant
+
+    Scenario: A captain's combined attendance remains limited to allocations
+      Given "Priya" is allocated to "Riverside" and "Hilltop" but not "Central"
+      When she chooses "All restaurants" in attendance
+      Then staff from "Riverside" and "Hilltop" are visible
+      And no "Central" staff or attendance is returned
+
+    Scenario: Report and download attendance across restaurants
+      Given I am viewing a month report for "All restaurants"
+      Then person options and staff summaries include restaurant labels
+      And totals combine only accessible staff in the selected period
+      When I choose "Download PDF"
+      Then the PDF identifies "All restaurants" and each employee's restaurant
+      When I choose one restaurant
+      Then the person filter clears while the month and reference date remain selected
+
   Rule: The roster determines whose attendance can be recorded
 
     Scenario: An admin adds a staff member who has no app login
@@ -26,6 +50,12 @@ Feature: Record daily attendance by restaurant branch
       And "Sita" is not listed on the daily roster for 2026-12-23
 
   Rule: Access follows existing restaurant allocations
+
+    Scenario: Reporting follows the same branch access as punching
+      Given "Priya" is a captain assigned only to "Riverside"
+      When she opens the attendance report
+      Then she can report on all staff or a selected person at "Riverside"
+      And she cannot report on "Hilltop" or select a "Hilltop" employee under "Riverside"
 
     Scenario: A captain can mark their own attendance from the roster
       Given "Priya" is signed in as a captain assigned to "Riverside"
@@ -126,3 +156,67 @@ Feature: Record daily attendance by restaurant branch
       And the branch has an existing checkout
       When she attempts to change that saved checkout time
       Then the change is refused
+
+  Rule: Assigned hours are effective-dated and historical work is preserved
+
+    Scenario: Add an employee with normal working hours
+      Given I am signed in as an admin adding a roster member
+      Then normal working hours default to 11
+      When I assign 10 normal working hours and save the member
+      Then reports compare that person's completed work against 10 hours per date
+
+    Scenario: Move a ten-hour employee to eleven hours without changing history
+      Given "Sita" has a 10-hour assignment and worked 11 hours 30 minutes on 2026-12-22
+      And it is 2026-12-23 in the restaurant's time zone
+      When an admin schedules 11 normal hours effective from 2026-12-24
+      Then the December 22 report still shows 10 assigned hours and 1 hour 30 minutes OT
+      And work on December 24 uses the 11-hour assignment
+      And entering a missed December 22 punch later still uses the 10-hour assignment
+
+    Scenario: Refuse a change to historical assigned hours
+      Given "Sita" has recorded attendance and it is 2026-12-23 at the branch
+      When an admin attempts an hours change effective on or before 2026-12-23
+      Then the change is refused and all assignments and punches remain unchanged
+
+  Rule: Reports calculate daily worked time and qualifying OT
+
+    Scenario: Download the selected attendance report as a PDF
+      Given I am viewing a month report for "Sita" at "Riverside"
+      When I choose "Download PDF"
+      Then a PDF file downloads for that restaurant, person, and month
+      And it includes totals, assigned hours, daily worked hours, OT, and missing-checkout warnings
+      And it includes daily breakdowns even when they are collapsed on screen
+      And my filters and attendance data remain unchanged
+
+    Scenario: PDF report downloads respect branch allocations
+      Given "Priya" is a captain assigned only to "Riverside"
+      When she attempts to download "Hilltop" attendance as a PDF
+      Then access is refused
+
+    Scenario Outline: Apply the daily overtime threshold
+      Given an employee has <normal> assigned hours
+      And completed intervals total <worked> on one attendance date
+      When I view that date's report
+      Then the report shows <ot> OT
+
+      Examples:
+        | normal | worked    | ot       |
+        | 10     | 10:45:00 | 0:00:00 |
+        | 10     | 11:00:00 | 0:00:00 |
+        | 10     | 11:00:01 | 1:00:01 |
+        | 10     | 11:30:00 | 1:30:00 |
+        | 11     | 12:00:00 | 0:00:00 |
+        | 11     | 12:30:00 | 1:30:00 |
+
+    Scenario: Sum visits without counting breaks or estimating an open checkout
+      Given an employee completed 09:00–12:00 and 14:00–18:00 on one date
+      And they checked in again at 19:00 without checking out
+      When I view that date's report
+      Then it shows 1 day worked and 7 hours worked
+      And the date is flagged as incomplete without estimating further hours
+
+    Scenario: Sum OT daily rather than applying the threshold to the whole week
+      Given a 10-hour employee worked 10 hours 45 minutes on Monday and Tuesday
+      When I view the week's report
+      Then it shows 2 days worked and 21 hours 30 minutes worked
+      And it shows zero OT

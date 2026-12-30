@@ -404,6 +404,8 @@ def verify_unsettled_billing(captain, order, status):
         "total": "199.00",
         "promo_code": "LUNCH50",
         "discount": "50.00",
+        "packaging_charge": "0.00",
+        "delivery_charge": "0.00",
         "amount_due": "149.00",
         "settled": False,
         "payment": None,

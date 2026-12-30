@@ -180,6 +180,9 @@ def verify_revoked(as_user, username):
 # What a captain may call. Any route added later must be listed here or be admin-only.
 CAPTAIN_ROUTES = {
     ("get", "/auth/me"),
+    ("get", "/attendance"),
+    ("get", "/attendance/report"),
+    ("get", "/attendance/report.pdf"),
     ("get", "/expense-reports"),
     ("post", "/expense-reports"),
     ("get", "/orders"),
@@ -196,6 +199,8 @@ CAPTAIN_SCOPED_ROUTES = {
     ("put", "/expense-reports/{report_id}/receipt"),
     ("delete", "/expense-reports/{report_id}/receipt"),
     ("get", "/restaurants/{restaurant_id}/attendance"),
+    ("get", "/restaurants/{restaurant_id}/attendance/report"),
+    ("get", "/restaurants/{restaurant_id}/attendance/report.pdf"),
     ("post", "/restaurants/{restaurant_id}/attendance/{member_id}/punches"),
     ("get", "/restaurants/{restaurant_id}/tables"),
     ("post", "/restaurants/{restaurant_id}/orders"),
@@ -219,6 +224,7 @@ CAPTAIN_SCOPED_ROUTES = {
     ("patch", "/orders/{order_id}/items/{line_id}"),
     ("post", "/orders/{order_id}/checkout"),
     ("put", "/orders/{order_id}/promo-code"),
+    ("put", "/orders/{order_id}/charges"),
     ("post", "/orders/{order_id}/payment"),
     ("post", "/orders/{order_id}/payments"),
     ("patch", "/orders/{order_id}/payments/upi-reference"),

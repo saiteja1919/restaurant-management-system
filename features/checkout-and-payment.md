@@ -1,14 +1,26 @@
 # checkout-and-payment.md
 
+## Optional delivery and packaging charges
+
+The order editor offers **Additional charges** before checkout. **Packaging charges (optional)** is available for both dine-in and takeaway. **Delivery charges (optional)** appears only for takeaway. Both fields can be left blank or cleared to charge zero. Saved values survive reloads and item or promo changes.
+
+`PUT /orders/{order_id}/charges` replaces both charges on an in-progress order. It accepts `packaging_charge` and `delivery_charge` as nonnegative decimal rupee strings with at most two decimal places, each defaulting to `"0.00"` when omitted. Negative, nonnumeric, over-precision, and out-of-range amounts return `422`. A nonzero delivery charge on a dine-in order returns `422`. Abandoned or checked-out orders return `409`; existing order access rules apply.
+
+The amount due is item subtotal minus the item promo discount plus packaging and delivery charges. Promos and their minimum-bill thresholds apply only to items. For a ₹199.00 subtotal, ₹50.00 discount, ₹10.00 packaging charge, and ₹20.00 delivery charge, the amount due is ₹179.00. Both charge amounts are returned by billing reads, charge/promo updates, and checkout. Zero charges are omitted from the visible totals; each nonzero charge appears separately on screen and in printed bills and receipts.
+
+Charges are stored on the order and snapshotted on the finalized bill. Checkout requires `amount_due` when a promo or any nonzero charge is present, checks it against the current calculation, and locks charges with the order. Retrying checkout returns the saved amounts. Single and split payments and accounting use the final amount including charges. Startup adds zero-default charge columns to existing orders and bills on SQLite and PostgreSQL without changing historical totals, and the migration is safe to repeat.
+
+[API Gherkin scenarios](../backend/tests/bill_charges.feature) · [Editor scenarios](../frontend/tests/bill-charges.feature)
+
 ## Bill finalization for takeaway and dine-in
 
-`POST /orders/{order_id}/checkout` requires the pre-discount `order_total`. Clients also send the `amount_due` shown after applying a promo code. An order without a promo can be checked out with `order_total` alone. Both amounts use nonnegative rupee strings with up to two decimal places.
+`POST /orders/{order_id}/checkout` requires the item subtotal as the pre-discount `order_total`. Clients also send the `amount_due` shown after applying a promo code and any additional charges. An order without a promo or nonzero charges can be checked out with `order_total` alone. Both amounts use nonnegative rupee strings with up to two decimal places.
 
 The backend calculates the subtotal from saved unit prices and quantities and applies the current promo to determine the amount due. For a ₹199.00 subtotal and ₹50.00 discount, the client sends `{"order_total": "199.00", "amount_due": "149.00"}`. When the submitted amounts match, checkout saves `total`, `discount`, and `amount_due` on the `order_bills` row and sets the order to `checked_out` in the same transaction.
 
 The finalized bill also stores `checked_out_by_user_id` from the signed-in account and `checked_out_at` in UTC. A retry keeps the first successful checkout's user and timestamp. For bills finalized before attribution was added, both fields remain `NULL`.
 
-The `200` response includes `order_id`, billed `items`, the pre-discount `total`, `promo_code`, `discount`, `amount_due`, and `settled`. Monetary values use two decimal places. `settled` reports whether the bill was settled automatically at checkout because the amount due was zero. In that case, checkout completes without a payment request or record.
+The `200` response includes `order_id`, billed `items`, the pre-discount `total`, `promo_code`, `discount`, `packaging_charge`, `delivery_charge`, `amount_due`, and `settled`. Monetary values use two decimal places. `settled` reports whether the bill was settled automatically at checkout because the amount due was zero. In that case, checkout completes without a payment request or record.
 
 Checkout locks the order details, active items, and promo code. A retry with matching amounts returns the original bill. A subtotal or amount due that differs from the backend calculation returns `409`. An abandoned order or an order with no active items also returns `409`. Missing required amounts or invalid amount strings return `422`.
 

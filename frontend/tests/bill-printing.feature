@@ -41,6 +41,8 @@ Feature: Print finalized bills and receipts
     When I open its print preview
     Then the printout includes the restaurant name, invoice number, and table or takeaway label
     And it includes the saved billing time, item quantities, line totals, subtotal, discount, and final amount
+    And it includes each nonzero packaging charge and, for takeaway, each nonzero delivery charge
+    And the final amount includes the saved charges
     And the "Billed by" name and the saved billing date and time appear on separate lines
     And it omits the browser print timestamp, page title, page URL, page numbers, and application controls
 

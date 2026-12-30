@@ -9,6 +9,7 @@ import { InputNumber } from "@/components/base/input/input-number";
 import { NativeSelect } from "@/components/base/select/select-native";
 import { BluetoothReceiptButton } from "@/components/billing/bluetooth-receipt-button";
 import { CheckoutDetails } from "@/components/billing/checkout-details";
+import { BillChargesModal } from "@/components/billing/bill-charges-modal";
 import { PaymentModal } from "@/components/billing/payment-modal";
 import { PromoCodePicker } from "@/components/billing/promo-code-picker";
 import { RemoveItemModal } from "@/components/billing/remove-item-modal";
@@ -86,7 +87,7 @@ const FinalizedInvoice = ({ order, items, bill, itemName, restaurantName, label,
                     </li>
                 ))}
             </ul>
-            <BillTotals bill={bill} />
+            <BillTotals bill={bill} isTakeaway={order.type === "takeaway"} />
             {bill.payments.filter((payment) => payment.method === "upi").map((payment) => (
                 <div key={order.id} className="receipt-screen-only">
                     <UpiReference
@@ -105,7 +106,7 @@ const FinalizedInvoice = ({ order, items, bill, itemName, restaurantName, label,
     );
 };
 
-const BillTotals = ({ bill }: { bill: OrderBilling }) => (
+const BillTotals = ({ bill, isTakeaway }: { bill: OrderBilling; isTakeaway: boolean }) => (
     <dl data-thermal-totals className="flex flex-col gap-2 border-t border-secondary pt-4 text-sm tabular-nums">
         <div className="flex justify-between text-secondary">
             <dt>Subtotal</dt>
@@ -121,6 +122,18 @@ const BillTotals = ({ bill }: { bill: OrderBilling }) => (
             <div className="flex justify-between text-secondary">
                 <dt>Discount · {bill.promo_code}</dt>
                 <dd>−{formatRupees(bill.discount)}</dd>
+            </div>
+        )}
+        {bill.packaging_charge && bill.packaging_charge !== "0.00" && (
+            <div className="flex justify-between text-secondary">
+                <dt>Packaging charges</dt>
+                <dd>{formatRupees(bill.packaging_charge)}</dd>
+            </div>
+        )}
+        {isTakeaway && bill.delivery_charge && bill.delivery_charge !== "0.00" && (
+            <div className="flex justify-between text-secondary">
+                <dt>Delivery charges</dt>
+                <dd>{formatRupees(bill.delivery_charge)}</dd>
             </div>
         )}
         <div className="flex items-center justify-between font-semibold text-primary">
@@ -381,6 +394,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
     const [editingQuantity, setEditingQuantity] = useState<OrderLine>();
     const [isPaying, setIsPaying] = useState(false);
     const [isCheckingOut, setIsCheckingOut] = useState(false);
+    const [isEditingCharges, setIsEditingCharges] = useState(false);
     const [action, setAction] = useState<OrderAction>();
 
     const order = active.data?.order;
@@ -859,7 +873,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                                     })}
                                 </ul>
                                 {!order.items.length && <p className="text-sm text-tertiary">This order has no items.</p>}
-                                <BillTotals bill={bill} />
+                                <BillTotals bill={bill} isTakeaway={isTakeaway} />
                                 {canEdit && (
                                     <>
                                         <div className="flex flex-wrap items-center gap-2">
@@ -868,6 +882,9 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                                             </Button>
                                             <Button size="sm" color="secondary" isDisabled={isSending || isCheckingOut} onClick={() => setAction("promo")}>
                                                 Promo code
+                                            </Button>
+                                            <Button size="sm" color="secondary" isDisabled={isSending || isCheckingOut} onClick={() => setIsEditingCharges(true)}>
+                                                Additional charges
                                             </Button>
                                             {!isTakeaway && (
                                                 <Button
@@ -916,7 +933,7 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                     <Button size="lg" className="w-full" onClick={() => document.getElementById("bill")?.scrollIntoView({ behavior: "smooth" })}>
                         {draft.length > 0
                             ? `Review ${plural(draftCount, "new item")} · ${formatRupees(draftTotal)}`
-                            : `View bill · ${formatRupees(bill!.total)}`}
+                            : `View bill · ${formatRupees(bill!.amount_due)}`}
                     </Button>
                 </div>
             )}
@@ -951,6 +968,12 @@ const OrderEditor = ({ restaurantId, target }: { restaurantId: number; target: O
                         else if (action === "abandon" && !isTakeaway) void navigate(returnHref);
                         else void active.reload();
                     }}
+                />
+            )}
+            {order && bill?.status === "in_progress" && isEditingCharges && (
+                <BillChargesModal
+                    orderId={order.id} isTakeaway={order.type === "takeaway"} charges={bill}
+                    onClose={() => setIsEditingCharges(false)} onSaved={() => void active.reload()}
                 />
             )}
         </>

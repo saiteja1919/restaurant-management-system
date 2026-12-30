@@ -38,6 +38,20 @@ Admins can upload JPG, PNG, and WebP photos in Add/Edit item. The browser upload
 For CSV imports, upload photos in the import dialog first, then put their exact filenames in `image_url` (for example `paneer.jpg`). Choose the CSV afterward and review before saving. Existing hosted URLs continue to work and are not copied to Cloudinary. Filenames must be unique within an import. A missing filename blocks preview. Successfully uploaded images remain in Cloudinary if the form is cancelled or the image is replaced; cleanup is manual in the Cloudinary media library. This release stores URLs and does not automatically delete shared assets.
 
 
+## Optional bill charges
+
+Optional bill charges are added automatically at startup to existing orders and finalized bills, with zero defaults that preserve historical totals. Restart the backend after updating to apply this repeatable SQLite/PostgreSQL schema upgrade. See [billing charges](../features/checkout-and-payment.md#optional-delivery-and-packaging-charges).
+
+## Attendance working hours and reports
+
+Restart the backend after updating. Startup adds `attendance_roster.normal_work_minutes` with an 11-hour (`660` minute) default and creates `attendance_work_schedules` for future effective-dated assignments. The upgrade is repeatable on SQLite and PostgreSQL and preserves existing punches and corrections. Existing roster members receive the 11-hour default; later changes take effect after today and do not alter older attendance calculations.
+
+Use **Staff → Attendance roster** to set hours for new staff or schedule a change, then **Attendance → Report** for all-staff or person-specific date, week, and month reports. Reports total completed visits and show days worked, worked hours, OT, and incomplete days. See [attendance rules and API](../features/attendance.md).
+
+Choose **All restaurants** in the daily log, report, or admin roster to view staff together with branch labels. Combined reads use `/attendance` and `/attendance/report`; combined PDF exports use `/attendance/report.pdf`. The server limits captains to their current restaurant allocations, including historical access, and new punches still target the member's own active branch. Single-restaurant endpoints remain available.
+
+Choose **Download PDF** in the report to save the current filters, totals, and complete daily breakdown. The authenticated backend endpoint generates paginated PDFs with ReportLab. After updating an existing installation, run `python -m pip install --group app` from `backend` and restart the API to install the new PDF dependency. Test installations use `--group test`, which also installs the PDF reader used by export checks.
+
 ## Expense update and receipt storage
 
 Restart the backend after updating: startup adds `expense_reports.spend_method`
