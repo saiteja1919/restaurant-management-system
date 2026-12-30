@@ -34,7 +34,10 @@ def check_terminal_launches(terminal_launches):
             creationflags=subprocess.CREATE_NEW_CONSOLE,
         ),
         call(
-            ["cmd.exe", "/d", "/k", "npm.cmd", "run", "dev"],
+            [
+                "cmd.exe", "/d", "/k", "npm.cmd", "run", "dev", "--",
+                "--host", "127.0.0.1", "--strictPort", "--bypass-lock",
+            ],
             cwd=PROJECT_ROOT / "frontend",
             creationflags=subprocess.CREATE_NEW_CONSOLE,
         ),
