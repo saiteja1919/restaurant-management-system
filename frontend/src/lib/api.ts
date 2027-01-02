@@ -7,6 +7,43 @@ export interface Restaurant {
     table_count: number;
 }
 
+export type SalesGrouping = "day" | "week" | "month";
+
+export interface SalesFilters {
+    start_date: string;
+    end_date: string;
+    group_by: SalesGrouping;
+    restaurant_id: string;
+}
+
+export interface SalesItem {
+    id: number;
+    name: string;
+    units: number;
+    sales: string;
+}
+
+export interface SalesReport {
+    billed: string;
+    collected: string;
+    outstanding: string;
+    bills: number;
+    average_bill: string;
+    undated_bills: number;
+    payments: Record<"cash" | "upi" | "card", string>;
+    trend: { start: string; billed: string; bills: number }[];
+    hourly_orders: number[];
+    top_items: SalesItem[];
+    slow_items: SalesItem[];
+    zero_sales_items: SalesItem[];
+    tables: { restaurant_id: number; restaurant: string; location: string; number: number; name: string; bills: number }[];
+    customers: {
+        identified_bills: number;
+        repeat_customers: number;
+        customers: { name: string; contact: string; visits: number; billed: string }[];
+    };
+}
+
 export type RestaurantInput = Omit<Restaurant, "id">;
 
 export interface AttendanceRosterMember {
@@ -460,6 +497,12 @@ const attendanceReportParams = (filters: AttendanceReportFilters) => {
 };
 
 export const api = {
+    getSalesReport: ({ restaurant_id, ...filters }: SalesFilters) => {
+        const query = new URLSearchParams(filters);
+        if (restaurant_id) query.set("restaurant_id", restaurant_id);
+        return request<SalesReport>(`/sales-analytics?${query}`);
+    },
+
     imageUploadSignature: () => request<{ upload_url: string; api_key: string; signature: string; params: Record<string, string> }>("/images/upload-signature", { method: "POST" }),
     login: (username: string, password: string) => request<LoginResult>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
     getMe: () => request<User>("/auth/me"),

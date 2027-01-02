@@ -133,6 +133,7 @@ from restaurants import (
     TableNotFound,
     migrate_archived_restaurants,
 )
+from sales_analytics import InvalidSalesRange, SalesAnalyticsRepository, SalesGrouping, SalesReport
 from users import (
     Role,
     UnknownRestaurants,
@@ -173,6 +174,7 @@ async def lifespan(
             "user_repository": users,
             "expense_repository": ExpenseRepository(engine, users),
             "attendance_repository": AttendanceRepository(engine, restaurants),
+            "sales_analytics": SalesAnalyticsRepository(engine),
         }
     finally:
         engine.dispose()
@@ -896,6 +898,23 @@ class AccountingScope:
 
 
 ReportScope = Annotated[AccountingScope, Depends()]
+
+
+@admin.get("/sales-analytics")
+def sales_analytics(
+    request: Request,
+    restaurants: Repository,
+    start_date: date,
+    end_date: date,
+    group_by: SalesGrouping = "day",
+    restaurant_id: AccountingLocation = None,
+) -> SalesReport:
+    if restaurant_id is not None and restaurants.get_restaurant(restaurant_id, include_archived=True) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Restaurant not found")
+    try:
+        return request.state.sales_analytics.report(restaurant_id, start_date, end_date, group_by)
+    except InvalidSalesRange as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
 
 
 @admin.get("/accounting")

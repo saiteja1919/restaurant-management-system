@@ -13,6 +13,7 @@ import { MyRestaurants } from "@/pages/my-restaurants";
 import { Orders } from "@/pages/orders";
 import { RestaurantDetail } from "@/pages/restaurant-detail";
 import { Restaurants } from "@/pages/restaurants";
+import { SalesAnalytics } from "@/pages/sales-analytics";
 import { Staff } from "@/pages/staff";
 import { TableBilling, TakeawayBilling } from "@/pages/table-billing";
 import { Tables } from "@/pages/tables";
@@ -54,6 +55,7 @@ export const App = () => {
                 {user.role === "admin" ? (
                     <>
                         <Route path="/" element={<Dashboard />} />
+                        <Route path="/sales-analytics" element={<SalesAnalytics />} />
                         <Route path="/restaurants" element={<Restaurants />} />
                         <Route path="/restaurants/:restaurantId" element={<RestaurantDetail />} />
                         <Route path="/menus" element={<Menus />} />

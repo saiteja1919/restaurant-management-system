@@ -1,5 +1,5 @@
 import type { PropsWithChildren } from "react";
-import { BookOpen01, Building02, Clock, HomeLine, LogOut01, Moon01, Receipt, Sun, Users01, Wallet02 } from "@untitledui/icons";
+import { BarChart03, BookOpen01, Building02, Clock, HomeLine, LogOut01, Moon01, Receipt, Sun, Users01, Wallet02 } from "@untitledui/icons";
 import { useLocation } from "react-router";
 import { NavItemBase } from "@/components/application/app-navigation/base-components/nav-item";
 import { NavList } from "@/components/application/app-navigation/base-components/nav-list";
@@ -12,6 +12,7 @@ import { BrandMark } from "./brand-mark";
 
 const ADMIN_NAV: NavItemType[] = [
     { label: "Dashboard", href: "/", icon: HomeLine },
+    { label: "Sales Analytics", href: "/sales-analytics", icon: BarChart03 },
     { label: "Accounting", href: "/orders", icon: Receipt },
     { label: "Expense reports", href: "/expense-reports", icon: Wallet02 },
     { label: "Restaurants", href: "/restaurants", icon: Building02 },
